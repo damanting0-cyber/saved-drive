@@ -298,3 +298,10 @@ body:has(.actions:not([hidden])) .toast { translate: -50% calc(-1 * var(--kb, 0p
 
 .preview img.low { width: 100%; height: auto; max-height: 55vh; object-fit: contain; }
 .preview .full { margin-top: 10px; }
+
+.preview .manage { flex-wrap: wrap; gap: 8px; margin: 14px 0 -6px; }
+.preview .manage button { flex: 1; white-space: nowrap; }
+
+/* 아이폰은 배경 막(backdrop)이 키보드 뒤까지 닿지 않아, 막을 넓히고 화면 내용도 함께 흐립니다. */
+.keyboard dialog::backdrop { position: fixed; top: -100vh; bottom: -100vh; }
+:root.keyboard:not(.no-blur):has(dialog:modal) :is(.drive > header, .drive > .notice, .drive main > :not(.actions), .login) { filter: blur(6px); }

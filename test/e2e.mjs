@@ -200,6 +200,16 @@ try {
   await page.getByRole('button', { name: '완료' }).click()
   await page.locator('.files li:first-child.folder').waitFor()
 
+  // 파일을 열면 이름 바꾸기·삭제 가능
+  await page.locator('.files .name', { hasText: '옛날.txt' }).click()
+  await page.locator('dialog.preview').getByRole('button', { name: '이름 바꾸기' }).click()
+  await page.locator('dialog.ask input').fill('새이름')
+  await page.getByRole('button', { name: '바꾸기', exact: true }).click()
+  await page.locator('.files .name', { hasText: '새이름.txt' }).click()
+  await page.locator('dialog.preview').getByRole('button', { name: '삭제' }).click()
+  await page.locator('dialog.ask').getByRole('button', { name: '삭제' }).click()
+  await page.locator('.files .name', { hasText: '새이름.txt' }).waitFor({ state: 'detached' })
+
   const downloading = page.waitForEvent('download')
   await page.evaluate(() => delete window.showSaveFilePicker)
   await page.getByLabel('플레이리스트_드라이브.mp3 선택').check()
@@ -235,6 +245,7 @@ try {
   await keys.evaluate(() => ((window.kb = 320), window.visualViewport.dispatchEvent(new Event('resize'))))
   await keys.waitForTimeout(700)
   assert.ok((await below()) >= 320, `창이 키보드에 가림: ${await below()}`)
+  assert.match(await keys.locator('.drive main > .toolbar').evaluate((e) => getComputedStyle(e).filter), /blur/)
   await keys.evaluate(() => ((window.kb = 0), window.visualViewport.dispatchEvent(new Event('resize'))))
   await keys.waitForTimeout(700)
   assert.ok((await below()) < 320)

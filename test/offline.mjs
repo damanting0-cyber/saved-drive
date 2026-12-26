@@ -36,7 +36,7 @@ try {
           tx.objectStore('photos').put({ blob: new Blob([png], { type: 'image/png' }), usedAt: 1 }, 2)
           const photo = (id, name) => ({ id, kind: 'image', name, folder: '', note: '', size: 70, date: 0, mime: 'image/png', forwarded: false, editable: true })
           const item = { id: 1, kind: 'note', name: '비행기 안 메모', folder: '', note: '오프라인 본문', size: 10, date: 0, mime: 'text/plain', forwarded: false, editable: true }
-          tx.objectStore('snapshot').put({ account: { name: '나', premium: false }, items: [item, photo(2, '본 사진.png'), photo(3, '안 본 사진.png')], savedAt: Date.now() }, 'latest')
+          tx.objectStore('snapshot').put({ account: { name: '나', premium: false }, items: [item, { ...item, id: 4, name: '여행', folder: '여행', marker: true }, photo(2, '본 사진.png'), photo(3, '안 본 사진.png')], savedAt: Date.now() }, 'latest')
           tx.oncomplete = () => resolve(open.result.close())
           tx.onerror = () => reject(tx.error)
         }
@@ -65,7 +65,7 @@ try {
   await page.getByText('최신 목록을 확인하는 중…').waitFor()
   assert.equal(await page.locator('.login').count(), 0)
   // 보던 폴더는 다시 열어도 그대로입니다.
-  await page.evaluate(() => localStorage.setItem('saved-drive-last-folder', '여행'))
+  await page.locator('li.folder .open').click()
   await page.reload()
   await page.locator('.crumbs').getByRole('button', { name: '여행' }).waitFor()
   assert.deepEqual(errors, [])

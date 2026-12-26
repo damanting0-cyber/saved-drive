@@ -998,12 +998,22 @@ export function showDrive(
       },
       '다운로드',
     )
+    // 미리보기를 닫고 선택 메뉴와 같은 작업을 이 파일 하나에 합니다.
+    const manage = (label: string, run: () => void, className = '') =>
+      h('button', { className, disabled: offline || busy, onclick: () => (close(), run()) }, label)
     const dialog = h(
       'dialog',
       { className: 'preview' },
       h('h2', {}, item.name),
       body,
       item.note && item.kind !== 'note' ? h('p', { className: 'caption' }, item.note) : null,
+      h(
+        'div',
+        { className: 'row manage' },
+        manage('폴더로 이동', () => move([item], [])),
+        manage('이름 바꾸기', () => rename(item)),
+        manage('삭제', () => remove([item]), 'danger'),
+      ),
       h(
         'div',
         { className: 'row end' },
