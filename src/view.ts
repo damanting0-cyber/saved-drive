@@ -12,6 +12,7 @@ import {
   type Kind,
 } from './drive.ts'
 import { videoFrame } from './frame.ts'
+import { pickFolder, progressDialog } from './picker.ts'
 import { explain } from './errors.ts'
 import {
   clearOfflineData,
@@ -762,7 +763,11 @@ export function showDrive(
   }
 
   /** 여러 항목을 순서대로 바꿉니다. 실패하면 멈추고 어디까지 됐는지 알려 줍니다. */
-  async function apply(targets: DriveItem[], change: (i: DriveItem) => { folder?: string; name?: string }): Promise<boolean> {
+  async function apply(
+    targets: DriveItem[],
+    change: (i: DriveItem) => { folder?: string; name?: string },
+    progress?: string, // 주면 ‘이동 중… N / N’ 창을 띄웁니다.
+  ): Promise<boolean> {
     if (busy) {
       toast('목록을 불러오는 중입니다. 끝난 뒤 다시 해 주세요.')
       return false
@@ -783,19 +788,22 @@ export function showDrive(
     busy = changing = true
     let done = 0
     let failure = ''
+    const modal = progress && targets.length ? progressDialog(progress, targets.length) : null
     for (const item of targets) {
-      status.textContent = `변경하는 중… ${done + 1}/${targets.length}`
+      if (!modal) status.textContent = `변경하는 중… ${done + 1}/${targets.length}`
       try {
         const next = await drive.update(item, change(item))
         items.delete(item.id)
         items.set(next.id, next)
         selected.delete(item.id)
         done++
+        modal?.update(done)
       } catch (e) {
         failure = `${targets.length}개 중 ${done}개만 바꿨습니다. ${explain(e)}`
         break
       }
     }
+    await modal?.close(!failure)
     busy = changing = false
     render()
     if (failure) toast(failure)
@@ -844,22 +852,11 @@ export function showDrive(
     const movable = chosen.filter((i) => i.editable)
     if (!movable.length && !folders.length) return toast('스티커와 원형 영상은 옮길 수 없습니다.')
     const inSelected = (path: string) => folders.some((f) => inFolder(path, f))
-    const known = allFolders()
-      .filter((f) => f && !inSelected(f))
-      .sort((a, b) => a.localeCompare(b, 'ko'))
-    const value = await ask({
-      title: '폴더로 이동',
-      message: '폴더를 고르거나 새 이름을 적으세요. ‘사진/여행’처럼 /로 하위 폴더를 만듭니다.',
-      choices: [['', '최상위'], ...known.map((f): [string, string] => [f, f])],
-      input: 'text',
-      value: folder,
-      ok: '이동',
-    })
-    if (value === null) return
-    const to = cleanFolder(value)
-    if (to && inSelected(to)) return toast('폴더를 자기 안으로는 옮길 수 없습니다.')
+    const to = await pickFolder(allFolders(), folder, inSelected)
+    if (to === null) return
+    if (!folders.length && movable.every((i) => i.folder === to)) return toast('이미 그 폴더에 있습니다.')
     const moves = folders.map((from): [string, string] => [from, cleanFolder(`${to}/${from.split('/').pop()}`)])
-    if (!(await relocate(moves, movable, to))) return
+    if (!(await relocate(moves, movable, to, [], '이동'))) return
     const skipped = chosen.length - movable.length
     toast(`${movable.length + folders.length}개를 ‘${to || '최상위'}’ 폴더로 옮겼습니다.${skipped ? ` 스티커·원형 영상 ${skipped}개는 옮길 수 없습니다.` : ''}`)
   }
@@ -874,7 +871,7 @@ export function showDrive(
   }
 
   /** 폴더 경로를 바꾸면서 그 안의 파일과 빈 폴더를 함께 옮깁니다. files는 to 폴더로 옮깁니다. */
-  async function relocate(moves: [string, string][], files: DriveItem[] = [], to = '', skip: DriveItem[] = []): Promise<boolean> {
+  async function relocate(moves: [string, string][], files: DriveItem[] = [], to = '', skip: DriveItem[] = [], progress?: string): Promise<boolean> {
     const swap = (p: string) => {
       const found = moves.find(([from]) => inFolder(p, from))
       return found ? cleanFolder(found[1] + p.slice(found[0].length)) : p
@@ -892,7 +889,7 @@ export function showDrive(
       return false
     }
     const moving = new Set(files.map((i) => i.id))
-    if (!(await apply([...inside, ...files], (i) => ({ folder: moving.has(i.id) ? to : swap(i.folder) })))) return false
+    if (!(await apply([...inside, ...files], (i) => ({ folder: moving.has(i.id) ? to : swap(i.folder) }), progress))) return false
     if (doomed.length) {
       try {
         await drive.remove(doomed)

@@ -26,8 +26,6 @@ export function ask(opts: {
   ok: string
   danger?: boolean
   input?: string
-  /** 누르면 입력칸을 채우는 후보 [값, 이름] */
-  choices?: [string, string][]
 }) {
   return new Promise<string | null>((resolve) => {
     const input = opts.input
@@ -39,15 +37,6 @@ export function ask(opts: {
       { method: 'dialog' },
       h('h2', {}, opts.title),
       opts.message ? h('p', {}, opts.message) : null,
-      input && opts.choices?.length
-        ? h(
-            'div',
-            { className: 'choices' },
-            ...opts.choices.map(([value, text]) =>
-              h('button', { type: 'button', onclick: () => (input.value = value) }, text),
-            ),
-          )
-        : null,
       input,
       h(
         'div',
@@ -63,7 +52,7 @@ export function ask(opts: {
       e.preventDefault()
       close('ok')
     }
-    if (!opts.choices?.length) input?.select()
+    input?.select()
   })
 }
 

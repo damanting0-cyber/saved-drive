@@ -283,8 +283,6 @@ dialog.closing[open]::backdrop { animation: fade-out 0.18s var(--ease) forwards;
   *, ::before, ::backdrop { animation: none !important; transition: none !important; }
 }
 
-.choices { display: flex; flex-wrap: wrap; gap: 6px; max-height: 30vh; overflow: auto; margin-bottom: 12px; }
-.choices button { padding: 5px 12px; border-radius: 99px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .transfers li button.primary { grid-column: 1 / -1; margin-top: 8px; }
 .actions-sheet .sheet-head { background: none; }
 
@@ -305,3 +303,12 @@ body:has(.actions:not([hidden])) .toast { translate: -50% calc(-1 * var(--kb, 0p
 /* 아이폰은 배경 막(backdrop)이 키보드 뒤까지 닿지 않아, 막을 넓히고 화면 내용도 함께 흐립니다. */
 .keyboard dialog::backdrop { position: fixed; top: -100vh; bottom: -100vh; }
 :root.keyboard:not(.no-blur):has(dialog:modal) :is(.drive > header, .drive > .notice, .drive main > :not(.actions), .login) { filter: blur(6px); }
+
+/* 옮길 폴더 고르기 */
+.folder-list { list-style: none; margin: 8px 0 0; padding: 0; height: 40vh; overflow: auto; overscroll-behavior: contain; border: 1px solid var(--line); border-radius: 14px; }
+.folder-list li + li { border-top: 1px solid var(--line); }
+.folder-list button { display: flex; justify-content: space-between; gap: 12px; width: 100%; padding: 14px; border: 0; border-radius: 0; background: none; text-align: left; }
+.folder-list .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folder-list .empty { padding: 14px; color: var(--dim); }
+.progress progress { width: 100%; }
+.picker .sheet-head { background: none; }
