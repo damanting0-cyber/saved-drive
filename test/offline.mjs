@@ -64,6 +64,10 @@ try {
   await page.getByText('비행기 안 메모').waitFor()
   await page.getByText('최신 목록을 확인하는 중…').waitFor()
   assert.equal(await page.locator('.login').count(), 0)
+  // 보던 폴더는 다시 열어도 그대로입니다.
+  await page.evaluate(() => localStorage.setItem('saved-drive-last-folder', '여행'))
+  await page.reload()
+  await page.locator('.crumbs').getByRole('button', { name: '여행' }).waitFor()
   assert.deepEqual(errors, [])
   console.log('오프라인 확인 통과')
 } finally {

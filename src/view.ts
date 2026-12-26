@@ -185,6 +185,18 @@ export function showDrive(
   const shelf = h('section', { className: 'shelf', 'aria-label': '종류별 용량' })
   const crumbs = h('nav', { className: 'crumbs', 'aria-label': '현재 폴더' })
   const actions = h('div', { className: 'actions' })
+  // 폴더 안에서도 위쪽 배치가 바뀌지 않게, 폴더 작업은 ⋯ 메뉴에 모읍니다.
+  const folderMenu: HTMLButtonElement = h('button', {
+    className: 'dots folder-menu',
+    'aria-label': '폴더 작업',
+    'aria-haspopup': 'menu',
+    'aria-expanded': 'false',
+    hidden: true,
+    onclick: () =>
+      popupMenu(folderMenu, '폴더', [['rename', '폴더 이름 바꾸기'], ['delete', '폴더 삭제']], '', (value) =>
+        value === 'rename' ? renameFolder(folder) : removeFolder(),
+      ),
+  }, '⋯')
   const list = h('ul', { className: 'files' })
   const more = h('button', { className: 'more', hidden: true, onclick: () => ((limit += PAGE), render()) }, '더 보기')
   const status = h('p', { className: 'status', role: 'status' })
@@ -303,6 +315,7 @@ export function showDrive(
           crumbs,
           h('button', { disabled: offline, onclick: newFolder }, '새 폴더'),
           sortButton,
+          folderMenu,
         ),
         content_,
         actions,
@@ -404,12 +417,9 @@ export function showDrive(
     parts.forEach((part, i) =>
       crumbs.append('/', h('button', { className: 'link', onclick: go(parts.slice(0, i + 1).join('/')) }, part)),
     )
-    if (folder && !offline) {
-      crumbs.append(
-        h('button', { className: 'quiet', disabled: busy, onclick: () => renameFolder(folder) }, '폴더 이름 바꾸기'),
-        h('button', { className: 'quiet', disabled: busy, onclick: removeFolder }, '폴더 삭제'),
-      )
-    }
+    folderMenu.hidden = !folder || offline
+    folderMenu.disabled = busy
+    crumbs.scrollLeft = crumbs.scrollWidth // 깊은 폴더는 끝(지금 위치)이 보이게
   }
 
   function row(item: DriveItem): HTMLElement {
@@ -536,6 +546,7 @@ export function showDrive(
   ]
 
   function render() {
+    onFolder(folder)
     observer.disconnect()
     // 보고 있던 종류의 파일이 모두 없어지면 필터를 풉니다.
     if (kind && !busy && !files().some((i) => i.kind === kind)) kind = null
@@ -636,6 +647,8 @@ export function showDrive(
       syncedAt = fullSyncedAt = Date.now()
       busy = false
       loaded = true
+      // 기억해 둔 폴더가 그사이 없어졌으면 처음으로 갑니다.
+      if (folder && !allFolders().some((f) => inFolder(f, folder))) openFolder('')
       render()
       migrateDrafts()
     } catch (e) {
@@ -1059,6 +1072,7 @@ export function showDrive(
       clearTimeout(saveTimer)
       await clearOfflineData()
       localStorage.removeItem(DRAFTS)
+      onFolder('')
       location.reload()
     } catch (e) {
       toast(`로그아웃하지 못했습니다. ${explain(e)}`)

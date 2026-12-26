@@ -103,7 +103,10 @@ header input[type='search'] { max-width: 420px; margin-right: auto; }
 .legend small, .files small { color: var(--dim); font-variant-numeric: tabular-nums; }
 
 .toolbar { display: flex; gap: 8px; align-items: center; margin: 24px 0 8px; flex-wrap: wrap; }
-.crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-right: auto; font-weight: 600; }
+/* 현재 위치는 늘 한 줄(길면 옆으로 밀기), 버튼은 그 아래 같은 자리에 */
+.crumbs { display: flex; align-items: center; gap: 4px; flex-basis: 100%; min-width: 0; height: 36px; overflow-x: auto; white-space: nowrap; scrollbar-width: none; font-weight: 600; }
+.crumbs > * { flex: none; }
+.folder-menu { margin-left: auto; }
 .actions { position: fixed; left: 0; right: 0; margin: 0 auto; width: max-content; max-width: calc(100vw - 24px); bottom: calc(16px + env(safe-area-inset-bottom)); display: flex; gap: 14px; align-items: center; padding: 8px 8px 8px 14px; background: color-mix(in srgb, var(--tint) 82%, transparent); border: 1px solid var(--line); border-radius: 99px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.18); z-index: 3; }
 .dots { width: 40px; height: 40px; padding: 0; border-radius: 50%; font-size: 1.4rem; line-height: 1; font-weight: 800; }
 .action-list { display: grid; gap: 6px; }

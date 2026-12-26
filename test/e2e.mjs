@@ -49,7 +49,8 @@ try {
   await page.getByRole('searchbox').fill('')
 
   await page.locator('.folder', { hasText: '업무' }).getByRole('button').click()
-  await page.getByRole('button', { name: '폴더 이름 바꾸기' }).click()
+  await page.getByRole('button', { name: '폴더 작업' }).click()
+  await page.getByText('폴더 이름 바꾸기', { exact: true }).click()
   await page.locator('dialog input').fill('회사')
   await page.getByRole('button', { name: '바꾸기', exact: true }).click()
   await page.locator('.crumbs', { hasText: '회사' }).waitFor()

@@ -13,6 +13,7 @@ let opened = false
 let demo = false
 let folder = ''
 const resumed = takeResume()
+const LAST_FOLDER = 'saved-drive-last-folder' // 앱을 다시 열어도 보던 폴더로
 
 applySettings(loadSettings())
 followKeyboard()
@@ -21,8 +22,11 @@ function open(drive: Drive, isDemo = false, cached: DriveItem[] = []) {
   if (opened) return
   opened = true
   demo = isDemo
-  folder = resumed?.folder ?? ''
-  showDrive(root, drive, isDemo, folder, (next) => (folder = next), cached)
+  folder = resumed?.folder ?? (isDemo ? '' : (localStorage.getItem(LAST_FOLDER) ?? ''))
+  showDrive(root, drive, isDemo, folder, (next) => {
+    folder = next
+    if (!isDemo) localStorage.setItem(LAST_FOLDER, next)
+  }, cached)
 }
 
 async function openDemo() {
