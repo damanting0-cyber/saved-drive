@@ -1,0 +1,79 @@
+// 빌드 결과를 띄우고 체험 모드에서 주요 흐름을 확인합니다. (npm run build 후 npm run e2e)
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import { preview } from 'vite'
+
+const require = createRequire(import.meta.url)
+let playwright
+try {
+  playwright = require('playwright')
+} catch {
+  playwright = require(`${process.env.PLAYWRIGHT_DIR ?? '/opt/node22/lib/node_modules'}/playwright`)
+}
+
+const server = await preview({ preview: { port: 4178 }, logLevel: 'error' })
+// UTF-8 로케일이 아니면 헤드리스 크로미움이 한글 다운로드 이름을 버립니다.
+const browser = await playwright.chromium.launch({ env: { ...process.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' } })
+const shots = process.env.SHOTS
+const errors = []
+try {
+  const page = await browser.newPage({ viewport: { width: 1200, height: 860 } })
+  page.on('pageerror', (e) => errors.push(e.message))
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
+  await page.goto('http://localhost:4178/')
+  await page.getByRole('heading', { name: '처음 한 번만 준비' }).waitFor()
+  if (shots) await page.screenshot({ path: `${shots}/login.png` })
+  await page.getByText('계정 없이 먼저 둘러보기').click()
+  await page.getByText('장보기 목록').waitFor()
+
+  await page.locator('input[type=file]').setInputFiles({ name: '<b>새파일</b>.txt', mimeType: 'text/plain', buffer: Buffer.from('hi') })
+  await page.locator('.files .name', { hasText: '<b>새파일</b>.txt' }).waitFor()
+
+  await page.getByLabel('장보기 목록 선택').check()
+  await page.getByRole('button', { name: '폴더로 이동' }).click()
+  await page.locator('dialog input').fill('생활/메모')
+  await page.getByRole('button', { name: '이동', exact: true }).click()
+  await page.locator('.folder .name', { hasText: '생활' }).waitFor()
+
+  await page.locator('.legend').getByRole('button', { name: /^사진/ }).click()
+  assert.equal(await page.locator('.files li').count(), 2)
+  await page.locator('.legend').getByRole('button', { name: /^사진/ }).click()
+
+  await page.getByRole('searchbox').fill('계약서')
+  assert.equal(await page.locator('.files li').count(), 1)
+  await page.getByRole('searchbox').fill('')
+
+  await page.locator('.folder', { hasText: '업무' }).getByRole('button').click()
+  await page.getByRole('button', { name: '폴더 이름 바꾸기' }).click()
+  await page.locator('dialog input').fill('회사')
+  await page.getByRole('button', { name: '바꾸기', exact: true }).click()
+  await page.locator('.crumbs', { hasText: '회사' }).waitFor()
+  assert.equal(await page.locator('.files li').count(), 3)
+  await page.locator('.crumbs').getByRole('button', { name: '전체' }).click()
+
+  await page.getByLabel('백업_노트북.zip 선택').check()
+  await page.getByRole('button', { name: '삭제', exact: true }).click()
+  await page.locator('dialog').getByRole('button', { name: '삭제' }).click()
+  await page.getByText('1개를 삭제했습니다.').waitFor()
+  assert.equal(await page.getByLabel('백업_노트북.zip 선택').count(), 0)
+
+  const downloading = page.waitForEvent('download')
+  await page.evaluate(() => delete window.showSaveFilePicker)
+  await page.getByLabel('플레이리스트_드라이브.mp3 선택').check()
+  await page.locator('.actions').getByRole('button', { name: '다운로드' }).click()
+  assert.equal((await downloading).suggestedFilename(), '플레이리스트_드라이브.mp3')
+
+  if (shots) {
+    await page.waitForTimeout(3000)
+    await page.screenshot({ path: `${shots}/drive.png` })
+    await page.getByRole('button', { name: '바둑판으로 보기' }).click()
+    await page.setViewportSize({ width: 390, height: 800 })
+    await page.screenshot({ path: `${shots}/mobile.png` })
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, '모바일 가로 넘침')
+  }
+  assert.deepEqual(errors, [])
+  console.log('e2e 통과')
+} finally {
+  await browser.close()
+  await server.close()
+}

@@ -1,0 +1,54 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { openDrive } from '../src/telegram.ts'
+import type { DriveItem } from '../src/drive.ts'
+
+// 텔레그램에 접속하지 않고, 어떤 요청을 보내는지만 확인합니다.
+async function setup(message: Record<string, unknown>) {
+  const calls: [string, ...unknown[]][] = []
+  const msg = { id: 7, text: '', entities: [], media: null, forward: null, date: new Date(0), ...message }
+  const reply = (name: string, text: string) => ({ ...msg, id: name === 'editMessage' ? 7 : 8, text, forward: null })
+  const client = {
+    getMe: async () => ({ displayName: 'x', isPremium: false }),
+    async *iterHistory() {
+      yield msg
+    },
+    editMessage: async (p: { text: { text: string } }) => (calls.push(['editMessage', p]), reply('editMessage', p.text.text)),
+    sendText: async (_: string, c: { text: string }) => (calls.push(['sendText', c.text]), reply('sendText', c.text)),
+    sendCopy: async (p: { caption: { text: string } }) => (calls.push(['sendCopy', p.caption.text]), reply('sendCopy', p.caption.text)),
+    deleteMessagesById: async (_: string, ids: number[]) => void calls.push(['delete', ids]),
+  }
+  const drive = await openDrive(client as never)
+  let item!: DriveItem
+  await drive.list((batch) => (item = batch[0]), new AbortController().signal)
+  return { drive, item, calls }
+}
+
+const file = { type: 'document', fileName: 'a.pdf', fileSize: 1, mimeType: 'application/pdf' }
+
+test('내 파일은 캡션만 수정한다', async () => {
+  const { drive, item, calls } = await setup({ media: file, text: '설명' })
+  const next = await drive.update(item, { folder: '업무' })
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0][0], 'editMessage')
+  assert.equal(next.folder, '업무')
+})
+
+test('전달받은 글은 폴더 정보를 담아 새로 보낸 뒤 원본을 지운다', async () => {
+  const { drive, item, calls } = await setup({ text: '메모', forward: {} })
+  const next = await drive.update(item, { folder: '업무' })
+  assert.deepEqual(calls, [['sendText', '메모\n📁 업무'], ['delete', [7]]])
+  assert.equal(next.folder, '업무')
+})
+
+test('전달받은 파일은 복사한 뒤 원본을 지운다', async () => {
+  const { drive, item, calls } = await setup({ media: file, forward: {} })
+  await drive.update(item, { folder: '업무' })
+  assert.deepEqual(calls, [['sendCopy', '📁 업무'], ['delete', [7]]])
+})
+
+test('바뀐 것이 없으면 아무 요청도 보내지 않는다', async () => {
+  const { drive, item, calls } = await setup({ media: file, text: '📁 업무', forward: {} })
+  await drive.update(item, { folder: '업무' })
+  assert.deepEqual(calls, [])
+})

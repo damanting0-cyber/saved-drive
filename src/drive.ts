@@ -1,0 +1,110 @@
+// 저장된 메시지를 파일 드라이브로 다루기 위한 공통 타입과 규칙.
+// 폴더·이름은 캡션 맨 아래 줄에 적어 두므로, 별도 서버 없이 모든 기기에서 같게 보입니다.
+
+export type Kind = 'image' | 'video' | 'audio' | 'document' | 'note'
+
+export interface DriveItem {
+  id: number
+  kind: Kind
+  name: string
+  folder: string // '' 는 최상위
+  note: string // 캡션 중 태그를 뺀 부분(메모는 본문)
+  size: number
+  date: number // ms
+  mime: string
+  forwarded: boolean // 전달받은 메시지는 수정 대신 복사본을 만듭니다
+  editable: boolean // 스티커·원형 영상은 캡션을 달 수 없음
+}
+
+export interface Account {
+  name: string
+  premium: boolean
+}
+
+export interface TransferOptions {
+  onProgress: (done: number, total: number) => void
+  signal: AbortSignal
+}
+
+export interface Drive {
+  account: Account
+  list(onBatch: (items: DriveItem[]) => void, signal: AbortSignal): Promise<void>
+  thumbnail(item: DriveItem): Promise<Blob | null>
+  upload(file: File, folder: string, opts: TransferOptions): Promise<DriveItem>
+  download(item: DriveItem, sink: (chunk: Uint8Array) => Promise<void>, opts: TransferOptions): Promise<void>
+  update(item: DriveItem, changes: { folder?: string; name?: string }): Promise<DriveItem>
+  remove(items: DriveItem[]): Promise<void>
+  logOut(): Promise<void>
+}
+
+const FOLDER_TAG = '📁 '
+const NAME_TAG = '📄 '
+
+export function cleanFolder(path: string): string {
+  return path
+    .split('/')
+    .map((p) => p.trim())
+    .filter((p) => p && p !== '.' && p !== '..')
+    .join('/')
+}
+
+export function cleanName(name: string): string {
+  return name.replace(/[\r\n/\\]+/g, ' ').trim()
+}
+
+export function parseCaption(text: string): { note: string; folder: string; name: string } {
+  const lines = text.split('\n')
+  let folder = ''
+  let name = ''
+  while (lines.length) {
+    const last = lines[lines.length - 1]
+    if (!folder && last.startsWith(FOLDER_TAG)) folder = cleanFolder(last.slice(FOLDER_TAG.length))
+    else if (!name && last.startsWith(NAME_TAG)) name = cleanName(last.slice(NAME_TAG.length))
+    else break
+    lines.pop()
+  }
+  return { note: lines.join('\n'), folder, name }
+}
+
+export function formatCaption(note: string, folder: string, name: string): string {
+  const tags = []
+  if (name) tags.push(NAME_TAG + name)
+  if (folder) tags.push(FOLDER_TAG + folder)
+  return [note, ...tags].filter(Boolean).join('\n')
+}
+
+export function kindFromMime(mime: string, fileName = ''): Kind {
+  if (mime.startsWith('image/')) return 'image'
+  if (mime.startsWith('video/')) return 'video'
+  if (mime.startsWith('audio/')) return 'audio'
+  if (/\.(jpe?g|png|gif|webp|heic)$/i.test(fileName)) return 'image'
+  if (/\.(mp4|mov|mkv|webm|avi)$/i.test(fileName)) return 'video'
+  if (/\.(mp3|m4a|flac|wav|ogg|opus)$/i.test(fileName)) return 'audio'
+  return 'document'
+}
+
+/** 현재 폴더 바로 아래의 하위 폴더 이름 */
+export function childFolders(all: Iterable<string>, current: string): string[] {
+  const prefix = current ? current + '/' : ''
+  const out = new Set<string>()
+  for (const f of all) {
+    if (f && f !== current && f.startsWith(prefix)) out.add(f.slice(prefix.length).split('/')[0])
+  }
+  return [...out].sort((a, b) => a.localeCompare(b, 'ko'))
+}
+
+export function inFolder(folder: string, root: string): boolean {
+  return !root || folder === root || folder.startsWith(root + '/')
+}
+
+export function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  const units = ['KB', 'MB', 'GB', 'TB']
+  let v = bytes
+  let i = -1
+  do {
+    v /= 1024
+    i++
+  } while (v >= 1024 && i < units.length - 1)
+  return `${v < 10 ? v.toFixed(1) : Math.round(v)} ${units[i]}`
+}

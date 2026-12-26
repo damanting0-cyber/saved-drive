@@ -1,0 +1,23 @@
+{
+  "name": "telegram-drive",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "node --test test/*.test.ts",
+    "e2e": "node test/e2e.mjs && node test/offline.mjs"
+  },
+  "dependencies": {
+    "@mtcute/web": "^0.32.9",
+    "pretendard": "^1.3.9",
+    "qrcode-generator": "^2.0.4"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.6"
+  }
+}

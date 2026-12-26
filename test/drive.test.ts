@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { childFolders, cleanFolder, formatCaption, inFolder, kindFromMime, parseCaption } from '../src/drive.ts'
+
+test('캡션에 적은 폴더와 이름을 그대로 읽는다', () => {
+  const text = formatCaption('원래 설명\n둘째 줄', '사진/여행', '바다.jpg')
+  assert.deepEqual(parseCaption(text), { note: '원래 설명\n둘째 줄', folder: '사진/여행', name: '바다.jpg' })
+})
+
+test('태그가 없는 캡션은 설명으로 남는다', () => {
+  assert.deepEqual(parseCaption('📁 로 시작하지만\n마지막 줄은 아님'), {
+    note: '📁 로 시작하지만\n마지막 줄은 아님', folder: '', name: '',
+  })
+})
+
+test('폴더를 비우면 태그가 사라진다', () => {
+  assert.equal(formatCaption('설명', '', ''), '설명')
+})
+
+test('폴더 경로를 정리한다', () => {
+  assert.equal(cleanFolder(' /사진//../여행/ '), '사진/여행')
+})
+
+test('하위 폴더와 포함 관계', () => {
+  assert.deepEqual(childFolders(['a/b/c', 'a/d', 'ab', ''], 'a'), ['b', 'd'])
+  assert.equal(inFolder('ab', 'a'), false)
+  assert.equal(inFolder('a/b', 'a'), true)
+})
+
+test('파일 종류를 추정한다', () => {
+  assert.equal(kindFromMime('application/octet-stream', 'x.MKV'), 'video')
+  assert.equal(kindFromMime('application/pdf', 'x.pdf'), 'document')
+})

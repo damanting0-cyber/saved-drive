@@ -1,0 +1,232 @@
+import { InputMedia, TelegramClient, tl, type Message } from '@mtcute/web'
+import {
+  cleanName,
+  formatCaption,
+  kindFromMime,
+  parseCaption,
+  type Account,
+  type Drive,
+  type DriveItem,
+  type TransferOptions,
+} from './drive.ts'
+
+const STORAGE = 'saved-drive-session'
+const CAPTION_LIMIT = 1024
+const TEXT_LIMIT = 4096
+
+export interface ApiKeys {
+  apiId: number
+  apiHash: string
+}
+
+export function createClient({ apiId, apiHash }: ApiKeys): TelegramClient {
+  return new TelegramClient({ apiId, apiHash, storage: STORAGE })
+}
+
+export function isRpc(e: unknown, code: tl.RpcError['text']): boolean {
+  return tl.RpcError.is(e, code)
+}
+
+/** 이미 로그인된 세션이 있으면 드라이브를, 없으면 null */
+export async function resume(client: TelegramClient): Promise<Drive | null> {
+  try {
+    return await openDrive(client)
+  } catch (e) {
+    if (tl.RpcError.is(e) && e.code === 401) return null
+    throw e
+  }
+}
+
+export async function openDrive(client: TelegramClient): Promise<Drive> {
+  const me = await client.getMe()
+  return new TelegramDrive(client, { name: me.displayName, premium: me.isPremium })
+}
+
+class TelegramDrive implements Drive {
+  private messages = new Map<number, Message>()
+
+  private client: TelegramClient
+  readonly account: Account
+
+  constructor(client: TelegramClient, account: Account) {
+    this.client = client
+    this.account = account
+  }
+
+  async list(onBatch: (items: DriveItem[]) => void, signal: AbortSignal): Promise<void> {
+    let batch: DriveItem[] = []
+    for await (const msg of this.client.iterHistory('me')) {
+      if (signal.aborted) return
+      const item = this.toItem(msg)
+      if (item) batch.push(item)
+      if (batch.length >= 100) {
+        onBatch(batch)
+        batch = []
+      }
+    }
+    onBatch(batch)
+  }
+
+  private toItem(msg: Message): DriveItem | null {
+    const media = msg.media
+    const meta = parseCaption(msg.text)
+    const base = {
+      id: msg.id,
+      folder: meta.folder,
+      note: meta.note,
+      date: msg.date.getTime(),
+      forwarded: msg.forward !== null,
+      editable: true,
+    }
+    let item: DriveItem
+    if (!media || media.type === 'webpage') {
+      if (!msg.text) return null
+      const title = meta.name || meta.note.split('\n')[0].slice(0, 80) || '메모'
+      item = { ...base, kind: 'note', name: title, size: new Blob([msg.text]).size, mime: 'text/plain' }
+    } else if (media.type === 'photo') {
+      item = { ...base, kind: 'image', name: meta.name || `사진_${msg.id}.jpg`, size: media.fileSize ?? 0, mime: 'image/jpeg' }
+    } else if (
+      media.type === 'document' ||
+      media.type === 'video' ||
+      media.type === 'audio' ||
+      media.type === 'voice' ||
+      media.type === 'sticker'
+    ) {
+      const fileName = 'fileName' in media ? media.fileName : null
+      const fallback =
+        media.type === 'voice' ? `음성_${msg.id}.ogg`
+        : media.type === 'sticker' ? `스티커_${msg.id}.webp`
+        : media.type === 'video' ? `영상_${msg.id}.mp4`
+        : `파일_${msg.id}`
+      const name = meta.name || fileName || fallback
+      const kind = media.type === 'voice' ? 'audio' : media.type === 'sticker' ? 'image' : kindFromMime(media.mimeType, name)
+      const editable = media.type !== 'sticker' && !(media.type === 'video' && media.isRound)
+      item = { ...base, kind, name, size: media.fileSize ?? 0, mime: media.mimeType, editable }
+    } else {
+      return null // 위치·연락처·투표 등은 파일이 아니므로 건너뜀
+    }
+    this.messages.set(msg.id, msg)
+    return item
+  }
+
+  private message(item: DriveItem): Message {
+    const msg = this.messages.get(item.id)
+    if (!msg) throw new Error('메시지를 찾을 수 없습니다. 새로고침해 주세요.')
+    return msg
+  }
+
+  private fileOf(msg: Message) {
+    const media = msg.media
+    switch (media?.type) {
+      case 'photo':
+      case 'document':
+      case 'video':
+      case 'audio':
+      case 'voice':
+      case 'sticker':
+        return media
+      default:
+        return null
+    }
+  }
+
+  async thumbnail(item: DriveItem): Promise<Blob | null> {
+    const file = this.fileOf(this.message(item))
+    const thumb = file?.getThumbnail('m') ?? file?.thumbnails.find((t) => !t.isVideo && t.type !== 'i' && t.type !== 'j')
+    if (!thumb) return null
+    const bytes = await this.client.downloadAsBuffer(thumb)
+    return new Blob([bytes as BlobPart], { type: 'image/jpeg' })
+  }
+
+  async upload(file: File, folder: string, { onProgress, signal }: TransferOptions): Promise<DriveItem> {
+    const caption = formatCaption('', folder, '')
+    // 원본 그대로 보관하려고 사진·영상도 모두 '파일'로 올립니다.
+    const media = InputMedia.document(file, {
+      fileName: file.name,
+      fileMime: file.type || 'application/octet-stream',
+      caption,
+    })
+    const msg = await this.client.sendMedia('me', media, { progressCallback: onProgress, abortSignal: signal })
+    const item = this.toItem(msg)
+    if (!item) throw new Error('업로드한 파일을 읽지 못했습니다.')
+    return item
+  }
+
+  async download(item: DriveItem, sink: (chunk: Uint8Array) => Promise<void>, { onProgress, signal }: TransferOptions) {
+    const msg = this.message(item)
+    const file = this.fileOf(msg)
+    if (!file) {
+      await sink(new TextEncoder().encode(msg.text))
+      return
+    }
+    let done = 0
+    let pending = 0
+    let wake: (() => void)[] = []
+    const iterable = this.client.downloadAsIterable(file, {
+      abortSignal: signal,
+      // 디스크 쓰기가 느리면 받기를 잠시 멈춰 메모리가 불지 않게 합니다.
+      throttle: (size) => {
+        pending += size
+        if (pending < 16 * 1024 * 1024) return
+        return new Promise<void>((r) => wake.push(r))
+      },
+    })
+    for await (const chunk of iterable) {
+      await sink(chunk)
+      pending = Math.max(0, pending - chunk.length)
+      wake.forEach((r) => r())
+      wake = []
+      done += chunk.length
+      onProgress(done, item.size)
+    }
+  }
+
+  async update(item: DriveItem, changes: { folder?: string; name?: string }): Promise<DriveItem> {
+    if (!item.editable) throw new Error('스티커와 원형 영상은 옮기거나 이름을 바꿀 수 없습니다.')
+    const msg = this.message(item)
+    const old = parseCaption(msg.text)
+    const folder = changes.folder ?? old.folder
+    const name = changes.name === undefined ? old.name : cleanName(changes.name)
+    const text = formatCaption(old.note, folder, name)
+    // 바뀐 것이 없으면 텔레그램이 수정을 거절하므로 그대로 둡니다.
+    if (text === msg.text) return item
+    const isNote = this.fileOf(msg) === null
+    if (text.length > (isNote ? TEXT_LIMIT : CAPTION_LIMIT)) {
+      throw new Error('설명이 너무 길어 폴더·이름 정보를 덧붙일 수 없습니다.')
+    }
+    // 원래 설명에 있던 링크·굵게 같은 서식은 유지합니다.
+    const entities = msg.entities
+      .filter((e) => e.raw.offset + e.raw.length <= old.note.length)
+      .map((e) => e.raw)
+    const caption = { text, entities }
+
+    let next: Message
+    if (msg.forward) {
+      // sendCopy는 글 메시지의 새 내용을 무시하므로 글은 직접 보냅니다.
+      next = isNote
+        ? await this.client.sendText('me', caption)
+        : await this.client.sendCopy({ toChatId: 'me', message: msg, caption })
+      await this.client.deleteMessagesById('me', [msg.id])
+      this.messages.delete(msg.id)
+    } else {
+      next = await this.client.editMessage({ chatId: 'me', message: msg.id, text: caption })
+    }
+    const result = this.toItem(next)
+    if (!result) throw new Error('변경한 메시지를 읽지 못했습니다.')
+    return result
+  }
+
+  async remove(items: DriveItem[]): Promise<void> {
+    const ids = items.map((i) => i.id)
+    for (let i = 0; i < ids.length; i += 100) {
+      await this.client.deleteMessagesById('me', ids.slice(i, i + 100))
+    }
+    ids.forEach((id) => this.messages.delete(id))
+  }
+
+  async logOut(): Promise<void> {
+    await this.client.logOut()
+    await this.client.destroy()
+    indexedDB.deleteDatabase(STORAGE)
+  }
+}
