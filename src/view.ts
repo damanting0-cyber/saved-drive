@@ -81,6 +81,8 @@ export function showDrive(
 ) {
   const items = new Map<number, DriveItem>()
   const selected = new Set<number>()
+  const selectedFolders = new Set<string>() // 전체 경로
+  const clearSelection = () => (selected.clear(), selectedFolders.clear())
   const thumbs = new Map<number, string>()
   // 빈 폴더는 파일이 생기기 전까지 이 브라우저에만 남습니다.
   const DRAFTS = 'saved-drive-folders'
@@ -243,7 +245,7 @@ export function showDrive(
     query = search.value.trim().toLowerCase()
     limit = PAGE
     entering = true
-    selected.clear() // 안 보이는 파일이 선택된 채 지워지지 않게 합니다.
+    clearSelection() // 안 보이는 파일이 선택된 채 지워지지 않게 합니다.
     render()
   }
   picker.onchange = () => {
@@ -338,7 +340,7 @@ export function showDrive(
               kind = kind === k ? null : k
               limit = PAGE
               entering = true
-              selected.clear()
+              clearSelection()
               render()
             },
           },
@@ -359,7 +361,7 @@ export function showDrive(
     // 밖으로 나갈 때는 왼쪽에서, 안으로 들어갈 때는 오른쪽에서 들어옵니다.
     const from = path === folder ? 0 : inFolder(folder, path) ? -1 : 1
     folder = path
-    selected.clear()
+    clearSelection()
     limit = PAGE
     render()
     window.scrollTo(0, 0)
@@ -386,7 +388,7 @@ export function showDrive(
     )
     if (folder && !offline) {
       crumbs.append(
-        h('button', { className: 'quiet', disabled: busy, onclick: renameFolder }, '폴더 이름 바꾸기'),
+        h('button', { className: 'quiet', disabled: busy, onclick: () => renameFolder(folder) }, '폴더 이름 바꾸기'),
         h('button', { className: 'quiet', disabled: busy, onclick: removeFolder }, '폴더 삭제'),
       )
     }
@@ -433,9 +435,22 @@ export function showDrive(
   function folderRow(name: string): HTMLElement {
     const path = folder ? `${folder}/${name}` : name
     const inside = [...items.values()].filter((i) => inFolder(i.folder, path))
-    return h(
+    const check = h('input', {
+      type: 'checkbox',
+      checked: selectedFolders.has(path),
+      disabled: offline,
+      'aria-label': `${name} 폴더 선택`,
+      onchange: () => {
+        if (check.checked) selectedFolders.add(path)
+        else selectedFolders.delete(path)
+        li.classList.toggle('selected', check.checked)
+        renderActions()
+      },
+    })
+    const li = h(
       'li',
-      { className: 'folder' },
+      { className: selectedFolders.has(path) ? 'folder selected' : 'folder' },
+      check,
       h(
         'button',
         { className: 'open', onclick: () => openFolder(path) },
@@ -444,44 +459,63 @@ export function showDrive(
         h('small', {}, inside.length ? `${inside.length}개, ${formatSize(inside.reduce((s, i) => s + i.size, 0))}` : '비어 있음'),
       ),
     )
+    return li
   }
 
   const chosenItems = () => [...selected].map((id) => items.get(id)).filter((i): i is DriveItem => !!i)
 
   function renderActions() {
-    const count = chosenItems().length
+    const count = chosenItems().length + selectedFolders.size
     actions.hidden = !count
     if (!count) return actions.replaceChildren()
     actions.replaceChildren(
-      h('button', { className: 'link', 'aria-label': '선택 해제', onclick: () => (selected.clear(), render()) }, '✕'),
+      h('button', { className: 'link', 'aria-label': '선택 해제', onclick: () => (clearSelection(), render()) }, '✕'),
       h('b', {}, `${count}개 선택`),
       h('button', { className: 'dots', 'aria-label': '선택 항목 작업', 'aria-haspopup': 'dialog', onclick: openActions }, '⋯'),
     )
   }
 
+  const childPaths = () => (query || kind ? [] : childFolders(allFolders(), folder).map((n) => (folder ? `${folder}/${n}` : n)))
+
   function openActions() {
-    const chosen = chosenItems()
-    const shown = visible()
-    if (!chosen.length) return
+    const files = chosenItems()
+    const folders = [...selectedFolders]
+    const count = files.length + folders.length
+    const shownFiles = visible()
+    const shownFolders = childPaths()
+    if (!count) return
     let close = () => {}
     const action = (label: string, run: () => void, props: { disabled?: boolean; className?: string } = {}) =>
       h('button', { ...props, onclick: () => (close(), run()) }, label)
+    const selectAll = () => {
+      shownFiles.forEach((i) => selected.add(i.id))
+      shownFolders.forEach((f) => selectedFolders.add(f))
+      render()
+    }
     const dialog = h(
       'dialog',
       { className: 'sheet actions-sheet', 'aria-label': '선택 항목 작업' },
-      h('div', { className: 'sheet-head' }, h('h2', {}, `${chosen.length}개 선택`), h('button', { className: 'link', onclick: () => close() }, '닫기')),
+      h('div', { className: 'sheet-head' }, h('h2', {}, `${count}개 선택`), h('button', { className: 'link', onclick: () => close() }, '닫기')),
       h(
         'div',
         { className: 'action-list' },
-        action('다운로드', () => download(chosen), { disabled: offline }),
-        action('폴더로 이동', () => move(chosen), { disabled: busy }),
-        ...(chosen.length === 1 ? [action('이름 바꾸기', () => rename(chosen[0]), { disabled: busy })] : []),
-        action(`이 목록 ${shown.length}개 모두 선택`, () => (shown.forEach((i) => selected.add(i.id)), render())),
-        action('삭제', () => remove(chosen), { disabled: busy, className: 'danger' }),
+        action('다운로드', () => download(withContents(files, folders)), { disabled: offline }),
+        action('폴더로 이동', () => move(files, folders), { disabled: busy }),
+        ...(count === 1
+          ? [action('이름 바꾸기', () => (folders.length ? renameFolder(folders[0]) : rename(files[0])), { disabled: busy })]
+          : []),
+        action(`이 목록 ${shownFiles.length + shownFolders.length}개 모두 선택`, selectAll),
+        action('삭제', () => remove(files, folders), { disabled: busy, className: 'danger' }),
       ),
     )
     close = openDialog(dialog)
   }
+
+  /** 고른 파일과, 고른 폴더 안의 모든 파일 */
+  const withContents = (files: DriveItem[], folders: string[]) => [
+    ...files,
+    ...[...items.values()].filter((i) => folders.some((f) => inFolder(i.folder, f))),
+  ]
 
   function render() {
     observer.disconnect()
@@ -490,10 +524,13 @@ export function showDrive(
     onFolder(folder)
     renderShelf()
     renderCrumbs()
-    renderActions()
     sortButton.textContent = sortLabel()
     list.classList.toggle('grid', settings.view === 'grid')
     const folders = query || kind ? [] : childFolders(allFolders(), folder)
+    // 없어진 폴더는 선택에서 뺍니다.
+    const existing = childPaths()
+    for (const path of selectedFolders) if (!existing.includes(path)) selectedFolders.delete(path)
+    renderActions()
     const files = visible()
     list.replaceChildren(...folders.map(folderRow), ...files.slice(0, limit).map(row))
     more.hidden = files.length <= limit
@@ -583,6 +620,7 @@ export function showDrive(
   }
 
   async function download(chosen: DriveItem[]) {
+    if (!chosen.length) return toast('받을 파일이 없습니다.')
     if (savesByShare()) {
       const total = chosen.reduce((sum, i) => sum + i.size, 0)
       return transfers.add(
@@ -660,10 +698,13 @@ export function showDrive(
     render()
   }
 
-  async function move(chosen: DriveItem[]) {
+  async function move(chosen: DriveItem[], folders: string[]) {
     const movable = chosen.filter((i) => i.editable)
-    if (!movable.length) return toast('스티커와 원형 영상은 옮길 수 없습니다.')
-    const known = allFolders().filter(Boolean).sort((a, b) => a.localeCompare(b, 'ko'))
+    if (!movable.length && !folders.length) return toast('스티커와 원형 영상은 옮길 수 없습니다.')
+    const inSelected = (path: string) => folders.some((f) => inFolder(path, f))
+    const known = allFolders()
+      .filter((f) => f && !inSelected(f))
+      .sort((a, b) => a.localeCompare(b, 'ko'))
     const value = await ask({
       title: '폴더로 이동',
       message: '폴더를 고르거나 새 이름을 적으세요. ‘사진/여행’처럼 /로 하위 폴더를 만듭니다.',
@@ -674,9 +715,11 @@ export function showDrive(
     })
     if (value === null) return
     const to = cleanFolder(value)
-    if (!(await apply(movable, () => ({ folder: to })))) return
+    if (to && inSelected(to)) return toast('폴더를 자기 안으로는 옮길 수 없습니다.')
+    const moves = folders.map((from): [string, string] => [from, cleanFolder(`${to}/${from.split('/').pop()}`)])
+    if (!(await relocate(moves, movable, to))) return
     const skipped = chosen.length - movable.length
-    toast(`${movable.length}개를 ‘${to || '최상위'}’ 폴더로 옮겼습니다.${skipped ? ` 스티커·원형 영상 ${skipped}개는 옮길 수 없습니다.` : ''}`)
+    toast(`${movable.length + folders.length}개를 ‘${to || '최상위'}’ 폴더로 옮겼습니다.${skipped ? ` 스티커·원형 영상 ${skipped}개는 옮길 수 없습니다.` : ''}`)
   }
 
   async function rename(item: DriveItem) {
@@ -688,27 +731,40 @@ export function showDrive(
     await apply([item], () => ({ name }))
   }
 
-  // 폴더 경로를 바꾸면서 그 안의 파일과 빈 폴더를 함께 옮깁니다.
-  async function relocate(from: string, to: string) {
-    const swap = (p: string) => (inFolder(p, from) ? cleanFolder(to + p.slice(from.length)) : p)
-    const inside = [...items.values()].filter((i) => inFolder(i.folder, from))
+  /** 폴더 경로를 바꾸면서 그 안의 파일과 빈 폴더를 함께 옮깁니다. files는 to 폴더로 옮깁니다. */
+  async function relocate(moves: [string, string][], files: DriveItem[] = [], to = ''): Promise<boolean> {
+    const swap = (p: string) => {
+      const found = moves.find(([from]) => inFolder(p, from))
+      return found ? cleanFolder(found[1] + p.slice(found[0].length)) : p
+    }
+    const inside = [...items.values()].filter((i) => moves.some(([from]) => inFolder(i.folder, from)))
     const stuck = inside.filter((i) => !i.editable)
-    if (stuck.length) return toast(`스티커·원형 영상 ${stuck.length}개는 옮길 수 없어 폴더를 바꾸지 않았습니다.`)
-    if (!(await apply(inside, (i) => ({ folder: swap(i.folder) })))) return
-    drafts = drafts.filter((d) => d !== from).map(swap).filter(Boolean)
-    if (to) drafts.push(to)
+    if (stuck.length) {
+      toast(`스티커·원형 영상 ${stuck.length}개는 옮길 수 없어 폴더를 바꾸지 않았습니다.`)
+      return false
+    }
+    const moving = new Set(files.map((i) => i.id))
+    if (!(await apply([...inside, ...files], (i) => ({ folder: moving.has(i.id) ? to : swap(i.folder) })))) return false
+    // 없앤 폴더(상위로 합친 것)는 남기지 않고, 옮긴 폴더는 비어 있어도 남깁니다.
+    const parent = (p: string) => p.split('/').slice(0, -1).join('/')
+    drafts = drafts.filter((d) => !moves.some(([from, dest]) => d === from && dest === parent(from))).map(swap).filter(Boolean)
+    drafts.push(...moves.filter(([from, dest]) => dest && dest !== parent(from)).map(([, dest]) => dest))
     saveDrafts()
-    folder = to
+    clearSelection()
     render()
+    return true
   }
 
-  async function renameFolder() {
-    const from = folder
+  async function renameFolder(from: string) {
     const current = from.split('/').pop()!
     const value = await ask({ title: '폴더 이름 바꾸기', input: 'text', value: current, ok: '바꾸기' })
     const name = cleanFolder(value ?? '').replaceAll('/', ' ')
     if (!name || name === current) return
-    await relocate(from, [...from.split('/').slice(0, -1), name].join('/'))
+    const to = [...from.split('/').slice(0, -1), name].join('/')
+    const open = folder === from
+    if (!(await relocate([[from, to]]))) return
+    if (open) folder = to
+    render()
   }
 
   async function removeFolder() {
@@ -719,17 +775,30 @@ export function showDrive(
       message: count ? `안에 있는 파일 ${count}개는 지우지 않고 상위 폴더로 옮깁니다.` : '빈 폴더를 삭제합니다.',
       ok: '폴더 삭제',
     })
-    if (ok !== null) await relocate(from, from.split('/').slice(0, -1).join('/'))
+    if (ok === null) return
+    const parent = from.split('/').slice(0, -1).join('/')
+    if (await relocate([[from, parent]])) openFolder(parent)
   }
 
-  async function remove(chosen: DriveItem[]) {
+  async function remove(chosen: DriveItem[], folders: string[] = []) {
+    const inside = withContents([], folders).length
+    const message = [
+      chosen.length ? `파일 ${chosen.length}개는 텔레그램 저장된 메시지에서도 지워지며 되돌릴 수 없습니다.` : '',
+      folders.length
+        ? `폴더 ${folders.length}개를 없앱니다.${inside ? ` 안에 있는 파일 ${inside}개는 지우지 않고 지금 폴더로 옮깁니다.` : ''}`
+        : '',
+    ]
     const ok = await ask({
-      title: `${chosen.length}개를 삭제할까요?`,
-      message: '텔레그램 저장된 메시지에서도 지워지며 되돌릴 수 없습니다.',
+      title: `${chosen.length + folders.length}개를 삭제할까요?`,
+      message: message.filter(Boolean).join(' '),
       ok: '삭제',
       danger: true,
     })
     if (ok === null) return
+    // 폴더를 먼저 정리합니다. 중간에 취소하면 아무 파일도 지워지지 않습니다.
+    const here = folder
+    if (folders.length && !(await relocate(folders.map((f): [string, string] => [f, here])))) return
+    if (!chosen.length) return toast(`폴더 ${folders.length}개를 삭제했습니다.`)
     try {
       await drive.remove(chosen)
       for (const i of chosen) {
@@ -739,7 +808,7 @@ export function showDrive(
         selected.delete(i.id)
       }
       render()
-      toast(`${chosen.length}개를 삭제했습니다.`)
+      toast(`${chosen.length + folders.length}개를 삭제했습니다.`)
     } catch (e) {
       toast(`삭제하지 못했습니다. ${explain(e)} 새로고침해 확인해 주세요.`)
     }
