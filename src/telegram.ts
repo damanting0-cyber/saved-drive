@@ -116,9 +116,15 @@ class TelegramDrive implements Drive {
     return item
   }
 
-  private message(item: DriveItem): Message {
-    const msg = this.messages.get(item.id)
-    if (!msg) throw new Error('메시지를 찾을 수 없습니다. 새로고침해 주세요.')
+  private async message(item: DriveItem): Promise<Message> {
+    // 저장해 둔 목록을 먼저 보여줄 때는 아직 받지 않은 메시지일 수 있습니다.
+    return this.messages.get(item.id) ?? this.fetch(item.id)
+  }
+
+  private async fetch(id: number): Promise<Message> {
+    const [msg] = await this.client.getMessages('me', [id])
+    if (!msg) throw new Error('텔레그램에서 이미 지워진 파일입니다.')
+    this.messages.set(id, msg)
     return msg
   }
 
@@ -128,13 +134,10 @@ class TelegramDrive implements Drive {
    */
   private async withFreshFile<T>(item: DriveItem, run: (msg: Message) => Promise<T>): Promise<T> {
     try {
-      return await run(this.message(item))
+      return await run(await this.message(item))
     } catch (e) {
       if (!/^FILE_REFERENCE_/.test(String((e as { text?: unknown })?.text))) throw e
-      const [msg] = await this.client.getMessages('me', [item.id])
-      if (!msg) throw new Error('텔레그램에서 이미 지워진 파일입니다.')
-      this.messages.set(item.id, msg)
-      return run(msg)
+      return run(await this.fetch(item.id))
     }
   }
 
@@ -231,7 +234,7 @@ class TelegramDrive implements Drive {
 
   async update(item: DriveItem, changes: { folder?: string; name?: string }): Promise<DriveItem> {
     if (!item.editable) throw new Error('스티커와 원형 영상은 옮기거나 이름을 바꿀 수 없습니다.')
-    const msg = this.message(item)
+    const msg = await this.message(item)
     const old = parseCaption(msg.text)
     const folder = changes.folder ?? old.folder
     const name = changes.name === undefined ? old.name : cleanName(changes.name)

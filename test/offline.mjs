@@ -56,6 +56,14 @@ try {
   await page.getByRole('button', { name: '닫기' }).click()
   await page.locator('.files .name', { hasText: '안 본 사진' }).click()
   await page.getByText('인터넷에 연결하면 열 수 있습니다').waitFor()
+
+  // 로그인해 둔 상태로 다시 열면, 연결을 기다리지 않고 목록부터 보여줍니다.
+  await page.evaluate(() => localStorage.setItem('saved-drive-api', JSON.stringify({ apiId: 1, apiHash: 'x' })))
+  await context.routeWebSocket(/telegram/, () => {}) // 연결이 끝나지 않는 상황
+  await context.setOffline(false) // 돌아오면 앱이 스스로 새로고침합니다.
+  await page.getByText('비행기 안 메모').waitFor()
+  await page.getByText('최신 목록을 확인하는 중…').waitFor()
+  assert.equal(await page.locator('.login').count(), 0)
   assert.deepEqual(errors, [])
   console.log('오프라인 확인 통과')
 } finally {

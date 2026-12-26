@@ -44,6 +44,12 @@ function savedKeys(): ApiKeys | null {
   }
 }
 
+/** 로그인해 둔 계정에 다시 연결합니다. 로그인이 끊겼으면 null */
+export async function reconnect(): Promise<Drive | null> {
+  const keys = builtinKeys() ?? savedKeys()
+  return keys ? resume(createClient(keys)) : null
+}
+
 export function showLogin(root: HTMLElement, open: (drive: Drive) => void, demo: () => void) {
   const done = (drive: Drive) => {
     localStorage.removeItem(PENDING)

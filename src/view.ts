@@ -85,8 +85,10 @@ export function showDrive(
   isDemo: boolean,
   startFolder: string,
   onFolder: (folder: string) => void,
+  cached: DriveItem[] = [], // 연결하기 전에 먼저 보여줄 저장해 둔 목록,
 ) {
   const items = new Map<number, DriveItem>()
+  for (const item of cached) items.set(item.id, item)
   const selected = new Set<number>()
   const selectedFolders = new Set<string>() // 전체 경로
   const clearSelection = () => (selected.clear(), selectedFolders.clear())
@@ -617,7 +619,7 @@ export function showDrive(
     const current = (loading = new AbortController())
     const seen = new Set<number>()
     const before = new Set(items.keys()) // 불러오는 사이 올린 파일은 지우지 않습니다.
-    status.textContent = '저장된 메시지를 불러오는 중…'
+    status.textContent = cached.length ? '최신 목록을 확인하는 중…' : '저장된 메시지를 불러오는 중…'
     busy = true
     try {
       await drive.list((batch) => {
@@ -626,7 +628,7 @@ export function showDrive(
           items.set(item.id, item)
           seen.add(item.id)
         }
-        status.textContent = `저장된 메시지를 불러오는 중… ${seen.size}개`
+        if (!cached.length) status.textContent = `저장된 메시지를 불러오는 중… ${seen.size}개`
         render()
       }, current.signal)
       if (current.signal.aborted) return
