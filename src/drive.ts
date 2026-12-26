@@ -88,8 +88,9 @@ export function kindFromMime(mime: string, fileName = ''): Kind {
 
 const MIME: Record<string, string> = {
   jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', heic: 'image/heic',
-  mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm',
-  mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', flac: 'audio/flac', ogg: 'audio/ogg',
+  heif: 'image/heif', avif: 'image/avif', bmp: 'image/bmp', svg: 'image/svg+xml',
+  mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', mkv: 'video/x-matroska', avi: 'video/x-msvideo',
+  mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', wav: 'audio/wav', flac: 'audio/flac', ogg: 'audio/ogg', opus: 'audio/ogg',
   pdf: 'application/pdf', txt: 'text/plain', zip: 'application/zip',
 }
 
@@ -97,6 +98,33 @@ const MIME: Record<string, string> = {
 export function mimeOf(mime: string, name: string): string {
   if (mime && mime !== 'application/octet-stream') return mime
   return MIME[name.split('.').pop()!.toLowerCase()] ?? 'application/octet-stream'
+}
+
+const TEXT_FILE = /\.(txt|md|csv|tsv|json|log|xml|ya?ml|js|ts|py|java|kt|swift|c|cpp|h|cs|go|rs|rb|php|html?|css|sh|bat|ini|conf|toml|sql|srt|vtt)$/i
+
+export type PreviewType = 'note' | 'image' | 'video' | 'audio' | 'pdf' | 'text'
+
+/** 앱 안에서 어떻게 보여줄지. 못 보여주면 null */
+export function previewType({ kind, mime, name }: Pick<DriveItem, 'kind' | 'mime' | 'name'>): PreviewType | null {
+  if (kind === 'note') return 'note'
+  if (mime === 'application/x-tgsticker') return null
+  const type = mimeOf(mime, name)
+  if (type === 'application/pdf' || /\.pdf$/i.test(name)) return 'pdf'
+  if (type.startsWith('video/') && !/\.ts$/i.test(name)) return 'video'
+  if (type.startsWith('audio/')) return 'audio'
+  if (type.startsWith('image/')) return 'image'
+  if (type.startsWith('text/') || TEXT_FILE.test(name)) return 'text'
+  return kind === 'document' ? null : kind
+}
+
+/** 윈도우에서 만든 한글 파일(EUC-KR)도 깨지지 않게 읽습니다. */
+export function decodeText(bytes: Uint8Array): string {
+  try {
+    // 잘라 읽으면 마지막 글자가 끊길 수 있어 stream으로 읽습니다.
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes, { stream: true })
+  } catch {
+    return new TextDecoder('euc-kr').decode(bytes)
+  }
 }
 
 /** 이름을 바꿀 때 확장자를 빠뜨리면 원래 것을 붙입니다. */

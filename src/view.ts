@@ -4,7 +4,9 @@ import {
   cleanFolder,
   formatSize,
   inFolder,
+  decodeText,
   keepExtension,
+  previewType,
   type Drive,
   type DriveItem,
   type Kind,
@@ -34,7 +36,9 @@ const KINDS: Record<Kind, { label: string; badge: string }> = {
   note: { label: '메모', badge: '메모' },
 }
 const PAGE = 200
-const PREVIEW_LIMIT = 200 * 1024 * 1024
+// 미리보기는 파일 전체를 메모리에 올리므로 크기를 제한합니다.
+const PREVIEW_LIMITS = { image: 200, video: 300, audio: 200, pdf: 100, text: 5 }
+const TEXT_SHOWN = 300_000 // 글자 파일에서 보여줄 바이트
 const SORTS: [Settings['sort'], string, string][] = [
   ['date', '최신순', '오래된순'],
   ['name', '이름순', '이름 거꾸로'],
@@ -924,37 +928,66 @@ export function showDrive(
     }
     const close = openDialog(dialog)
 
-    if (item.kind === 'note') return body.replaceChildren(h('pre', {}, item.note))
-    const needsNetwork = () =>
-      body.replaceChildren(h('p', {}, `${formatSize(item.size)}. 인터넷에 연결하면 열 수 있습니다.`))
-    if (offline && item.kind !== 'image') return needsNetwork()
-    if (item.kind === 'document' || item.size > PREVIEW_LIMIT) {
-      return body.replaceChildren(h('p', {}, `${formatSize(item.size)}. 다운로드해서 열어 주세요.`))
+    const type = previewType(item)
+    if (type === 'note') return body.replaceChildren(h('pre', {}, item.note))
+    const say = (text: string) => body.replaceChildren(h('p', {}, `${formatSize(item.size)}. ${text}`))
+    const needsNetwork = () => say('인터넷에 연결하면 열 수 있습니다.')
+    if (offline && type !== 'image') return needsNetwork()
+    if (!type) return say('이 형식은 앱에서 열 수 없습니다. 다운로드해서 열어 주세요.')
+    if (item.size > PREVIEW_LIMITS[type] * 1024 * 1024) return say('커서 미리볼 수 없습니다. 다운로드해서 열어 주세요.')
+
+    const load = () => {
+      body.replaceChildren('불러오는 중…')
+      return content(item, {
+        signal: abort.signal,
+        onProgress: (d, t) => (body.textContent = `불러오는 중… ${Math.round((d / (t || 1)) * 100)}%`),
+      })
     }
-    body.replaceChildren('불러오는 중…')
-    content(item, {
-      signal: abort.signal,
-      onProgress: (d, t) => (body.textContent = `불러오는 중… ${Math.round((d / (t || 1)) * 100)}%`),
-    }).then(
-      (blob) => {
-        if (abort.signal.aborted) return
-        if (!blob) return needsNetwork()
-        url = URL.createObjectURL(blob)
-        if (savesByShare()) {
-          loadedFile = shareable(item, blob)
-          save.disabled = false
+    const failed = () => say('이 기기에서 열 수 없는 형식이거나 손상된 파일입니다. 다운로드해서 다른 앱으로 열어 주세요.')
+
+    async function show(retried = false) {
+      const blob = await load()
+      if (abort.signal.aborted) return
+      if (!blob) return needsNetwork()
+      if (savesByShare()) {
+        loadedFile = shareable(item, blob)
+        save.disabled = false
+      }
+      if (type === 'pdf') {
+        body.textContent = 'PDF를 여는 중…'
+        const { renderPdf } = await import('./pdf.ts')
+        return renderPdf(blob, body, abort.signal).catch((e) => {
+          if (abort.signal.aborted) return
+          if ((e as Error).name === 'PasswordException') say('암호가 걸린 PDF입니다. 다운로드해서 열어 주세요.')
+          else failed()
+        })
+      }
+      if (type === 'text') {
+        const text = decodeText(new Uint8Array(await blob.slice(0, TEXT_SHOWN).arrayBuffer()))
+        const rest = blob.size > TEXT_SHOWN ? '\n\n… 이어지는 내용은 다운로드해서 확인하세요.' : ''
+        return body.replaceChildren(h('pre', {}, text + rest))
+      }
+      if (url) URL.revokeObjectURL(url)
+      url = URL.createObjectURL(blob)
+      const el =
+        type === 'image' ? h('img', { src: url, alt: item.name })
+        : type === 'video' ? h('video', { src: url, controls: true, playsInline: true, preload: 'metadata' })
+        : h('audio', { src: url, controls: true })
+      el.onerror = async () => {
+        // 저장해 둔 사진이 깨졌으면 버리고 한 번 새로 받습니다.
+        if (type === 'image' && !retried && !offline && !isDemo) {
+          await removePhoto(item.id)
+          return run(true)
         }
-        const el =
-          item.kind === 'image' ? h('img', { src: url, alt: item.name })
-          : item.kind === 'video' ? h('video', { src: url, controls: true })
-          : h('audio', { src: url, controls: true })
-        el.onerror = () => body.replaceChildren('이 형식은 브라우저에서 열 수 없습니다. 다운로드해 주세요.')
-        body.replaceChildren(el)
-      },
-      (e) => {
+        failed()
+      }
+      body.replaceChildren(el)
+    }
+    const run = (retried = false) =>
+      show(retried).catch((e) => {
         if (!abort.signal.aborted) body.textContent = explain(e)
-      },
-    )
+      })
+    run()
   }
 
   async function logOut() {

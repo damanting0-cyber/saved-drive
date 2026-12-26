@@ -133,6 +133,26 @@ try {
   await page.locator('dialog.ask').getByRole('button', { name: '삭제' }).click()
   await page.getByLabel('빈폴더 폴더 선택').waitFor({ state: 'detached' })
 
+  // 미리보기: PDF와 EUC-KR 텍스트
+  const maker = await browser.newPage()
+  await maker.setContent('<h1>첫 쪽 한글</h1><p style="break-before:page">둘째 쪽</p>')
+  const pdf = await maker.pdf()
+  await maker.close()
+  await page.locator('input[type=file]').setInputFiles([
+    { name: '문서.pdf', mimeType: 'application/pdf', buffer: pdf },
+    { name: '옛날.txt', mimeType: 'text/plain', buffer: Buffer.from([0xc7, 0xd1, 0xb1, 0xdb]) },
+  ])
+  await page.locator('.files .name', { hasText: '문서.pdf' }).click()
+  await page.locator('dialog.preview canvas').first().waitFor({ timeout: 15_000 })
+  assert.equal(await page.locator('dialog.preview .page').count(), 2)
+  if (shots) await page.screenshot({ path: `${shots}/pdf.png` })
+  await page.getByRole('button', { name: '닫기' }).click()
+  await page.locator('dialog.preview').waitFor({ state: 'detached' })
+  await page.locator('.files .name', { hasText: '옛날.txt' }).click()
+  await page.locator('dialog.preview pre', { hasText: '한글' }).waitFor()
+  await page.getByRole('button', { name: '닫기' }).click()
+  await page.locator('dialog.preview').waitFor({ state: 'detached' })
+
   const downloading = page.waitForEvent('download')
   await page.evaluate(() => delete window.showSaveFilePicker)
   await page.getByLabel('플레이리스트_드라이브.mp3 선택').check()

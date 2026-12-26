@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { childFolders, cleanFolder, formatCaption, inFolder, keepExtension, kindFromMime, mimeOf, normalizePhone, parseCaption } from '../src/drive.ts'
+import { childFolders, cleanFolder, formatCaption, inFolder, keepExtension, kindFromMime, mimeOf, previewType, decodeText, normalizePhone, parseCaption } from '../src/drive.ts'
 
 test('캡션에 적은 폴더와 이름을 그대로 읽는다', () => {
   const text = formatCaption('원래 설명\n둘째 줄', '사진/여행', '바다.jpg')
@@ -49,4 +49,19 @@ test('형식을 모르면 확장자로 추정한다', () => {
   assert.equal(mimeOf('', 'a.MP4'), 'video/mp4')
   assert.equal(mimeOf('image/png', 'a.mp4'), 'image/png')
   assert.equal(mimeOf('', 'a'), 'application/octet-stream')
+})
+
+test('미리보기 방식을 형식과 확장자로 고른다', () => {
+  const of = (mime: string, name: string, kind: 'image' | 'video' | 'document' = 'document') => previewType({ kind, mime, name })
+  assert.equal(of('application/octet-stream', 'a.PDF'), 'pdf')
+  assert.equal(of('video/webm', '스티커.webp', 'image'), 'video')
+  assert.equal(of('application/octet-stream', 'a.heic'), 'image')
+  assert.equal(of('', 'a.csv'), 'text')
+  assert.equal(of('application/x-tgsticker', 'a.tgs', 'image'), null)
+  assert.equal(of('application/zip', 'a.zip'), null)
+})
+
+test('UTF-8과 EUC-KR 글자 파일을 읽는다', () => {
+  assert.equal(decodeText(new TextEncoder().encode('한글')), '한글')
+  assert.equal(decodeText(new Uint8Array([0xc7, 0xd1, 0xb1, 0xdb])), '한글')
 })

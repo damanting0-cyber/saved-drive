@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { defineConfig, type Plugin } from 'vite'
 
 // 오프라인에서도 열리도록 앱 파일 목록을 담은 서비스 워커를 만듭니다.
@@ -10,7 +10,8 @@ function serviceWorker(): Plugin {
     apply: 'build',
     enforce: 'post',
     generateBundle(_, bundle) {
-      const assets = Object.keys(bundle).filter((f) => !f.endsWith('.woff2') && f !== 'index.html')
+      // PDF 도구는 커서 PDF를 처음 열 때 받습니다.
+      const assets = Object.keys(bundle).filter((f) => !f.endsWith('.woff2') && !/pdf/i.test(f) && f !== 'index.html')
       const files = ['./index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', ...assets.map((f) => `./${f}`)]
       const html = bundle['index.html']
       const template = readFileSync('src/sw.template.js', 'utf8')
@@ -20,6 +21,22 @@ function serviceWorker(): Plugin {
         .slice(0, 12)
       const source = template.replace('__VERSION__', version).replace('__FILES__', JSON.stringify(files))
       this.emitFile({ type: 'asset', fileName: 'sw.js', source })
+    },
+  }
+}
+
+// PDF를 그릴 때 필요한 보조 파일(한글 글자표, 그림 해석기)을 함께 배포합니다.
+function pdfAssets(): Plugin {
+  const root = 'node_modules/pdfjs-dist'
+  return {
+    name: 'pdf-assets',
+    apply: 'build',
+    generateBundle() {
+      for (const [dir, keep] of [['cmaps', /Korea|^KSC|^UniKS/], ['wasm', /\.(wasm|js)$/]] as const) {
+        for (const name of readdirSync(`${root}/${dir}`).filter((n) => keep.test(n))) {
+          this.emitFile({ type: 'asset', fileName: `pdf/${dir}/${name}`, source: readFileSync(`${root}/${dir}/${name}`) })
+        }
+      }
     },
   }
 }
@@ -42,6 +59,7 @@ export default defineConfig({
   optimizeDeps: { exclude: ['@mtcute/wasm'] },
   plugins: [
     serviceWorker(),
+    pdfAssets(),
     {
       name: 'csp',
       apply: 'build',
