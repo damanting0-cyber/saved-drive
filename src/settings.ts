@@ -3,6 +3,7 @@ export interface Settings {
   view: 'list' | 'grid'
   sort: 'date' | 'name' | 'size'
   reverse: boolean
+  folders: 'top' | 'bottom' | 'mixed' // 정렬할 때 폴더 자리
   tile: 'small' | 'medium' | 'large'
   theme: 'auto' | 'light' | 'dark'
   info: boolean
@@ -14,6 +15,7 @@ export const DEFAULTS: Settings = {
   view: 'list',
   sort: 'date',
   reverse: false,
+  folders: 'top',
   tile: 'medium',
   theme: 'auto',
   info: true,
@@ -29,6 +31,7 @@ export function parseSettings(text: string | null): Settings {
   const choices = {
     view: ['list', 'grid'],
     sort: ['date', 'name', 'size'],
+    folders: ['top', 'bottom', 'mixed'],
     tile: ['small', 'medium', 'large'],
     theme: ['auto', 'light', 'dark'],
   } as Record<string, string[]>

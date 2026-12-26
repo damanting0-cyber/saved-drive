@@ -83,7 +83,10 @@ input:not([type='checkbox']) {
 
 .drive header { display: flex; gap: 12px; align-items: center; padding: 12px 24px; background: var(--sheet); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 2; }
 .brand { font-size: 1.25rem; font-weight: 800; margin-right: 12px; white-space: nowrap; }
-header input[type='search'] { max-width: 420px; margin-right: auto; }
+.search { position: relative; display: flex; flex: 1; max-width: 420px; margin-right: auto; }
+.search input { width: 100%; padding-right: 40px; }
+.search input::-webkit-search-cancel-button { display: none; }
+.search-clear { position: absolute; right: 4px; top: 50%; translate: 0 -50%; width: 32px; height: 32px; padding: 0; border: 0; background: none; color: var(--dim); }
 .notice { margin: 0; padding: 6px 24px; background: var(--warn); font-size: 0.875rem; }
 .drive main { max-width: 1080px; margin: 0 auto; padding: 24px 24px 160px; overflow-x: clip; }
 
@@ -166,7 +169,7 @@ dialog.preview { width: min(840px, calc(100vw - 32px)); }
   .login { grid-template-columns: 1fr; gap: 24px; align-content: start; padding: 20px; }
   .drive header { flex-wrap: wrap; padding: 10px 12px; }
   .brand { margin-right: auto; }
-  header input[type='search'] { order: 5; max-width: none; }
+  .search { order: 5; max-width: none; flex-basis: 100%; }
   .drive main { padding: 16px 12px 160px; }
   .files li { padding-left: 10px; }
   .files.grid li { padding: 0; }

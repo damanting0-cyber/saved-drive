@@ -183,6 +183,23 @@ try {
   await page.locator('input[type=file]').setInputFiles({ name: '짧은영상.webm', mimeType: 'video/webm', buffer: Buffer.from(clip) })
   await page.locator('.files li', { hasText: '짧은영상.webm' }).locator('.thumb img').waitFor({ timeout: 15_000 })
 
+  // 검색에 폴더도 나오고, ✕를 누르면 원래 목록으로
+  const names = () => page.locator('.files .name').allInnerTexts()
+  const before = await names()
+  await page.getByLabel('검색', { exact: true }).fill('여행')
+  await page.getByLabel('여행 폴더 선택').waitFor()
+  await page.getByRole('button', { name: '검색어 지우기' }).click()
+  assert.deepEqual(await names(), before)
+  // 폴더 위치: 아래
+  await page.getByRole('button', { name: '설정' }).click()
+  await page.getByRole('dialog', { name: '설정' }).getByText('아래', { exact: true }).click()
+  await page.getByRole('button', { name: '완료' }).click()
+  await page.locator('.files li:last-child.folder').waitFor()
+  await page.getByRole('button', { name: '설정' }).click()
+  await page.getByRole('dialog', { name: '설정' }).getByText('위', { exact: true }).click()
+  await page.getByRole('button', { name: '완료' }).click()
+  await page.locator('.files li:first-child.folder').waitFor()
+
   const downloading = page.waitForEvent('download')
   await page.evaluate(() => delete window.showSaveFilePicker)
   await page.getByLabel('플레이리스트_드라이브.mp3 선택').check()
