@@ -54,6 +54,24 @@ function icon(path: string): SVGSVGElement {
   return svg
 }
 
+/** 탭이 달린 뒤판과 앞판을 한 그림으로 그린 폴더 */
+function folderIcon(): SVGSVGElement {
+  const NS = 'http://www.w3.org/2000/svg'
+  const svg = document.createElementNS(NS, 'svg')
+  svg.setAttribute('viewBox', '0 0 48 40')
+  svg.setAttribute('aria-hidden', 'true')
+  for (const [part, d] of [
+    ['back', 'M2 7a5 5 0 0 1 5-5h10.3a4 4 0 0 1 2.9 1.25L23 6.2h18a5 5 0 0 1 5 5V33a5 5 0 0 1-5 5H7a5 5 0 0 1-5-5z'],
+    ['front', 'M2 17a5 5 0 0 1 5-5h34a5 5 0 0 1 5 5v16a5 5 0 0 1-5 5H7a5 5 0 0 1-5-5z'],
+  ]) {
+    const path = document.createElementNS(NS, 'path')
+    path.setAttribute('class', part)
+    path.setAttribute('d', d)
+    svg.append(path)
+  }
+  return svg
+}
+
 export function showDrive(
   root: HTMLElement,
   drive: Drive,
@@ -421,7 +439,7 @@ export function showDrive(
       h(
         'button',
         { className: 'open', onclick: () => openFolder(path) },
-        h('span', { className: 'thumb' }),
+        h('span', { className: 'thumb' }, folderIcon() as unknown as Node),
         h('span', { className: 'name', title: name }, name),
         h('small', {}, inside.length ? `${inside.length}개, ${formatSize(inside.reduce((s, i) => s + i.size, 0))}` : '비어 있음'),
       ),
