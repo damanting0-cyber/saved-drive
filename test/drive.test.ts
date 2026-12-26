@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { childFolders, cleanFolder, formatCaption, inFolder, kindFromMime, parseCaption } from '../src/drive.ts'
+import { childFolders, cleanFolder, formatCaption, inFolder, keepExtension, kindFromMime, mimeOf, normalizePhone, parseCaption } from '../src/drive.ts'
 
 test('캡션에 적은 폴더와 이름을 그대로 읽는다', () => {
   const text = formatCaption('원래 설명\n둘째 줄', '사진/여행', '바다.jpg')
@@ -30,4 +30,23 @@ test('하위 폴더와 포함 관계', () => {
 test('파일 종류를 추정한다', () => {
   assert.equal(kindFromMime('application/octet-stream', 'x.MKV'), 'video')
   assert.equal(kindFromMime('application/pdf', 'x.pdf'), 'document')
+})
+
+test('한국 번호를 국제 형식으로 바꾼다', () => {
+  for (const input of ['010-1234-5678', '+82 10 1234 5678', '+82 010-1234-5678', '821012345678']) {
+    assert.equal(normalizePhone(input).replace(/^\+/, ''), '821012345678', input)
+  }
+  assert.equal(normalizePhone('+1 (555) 010-9999'), '+15550109999')
+})
+
+test('이름을 바꿀 때 확장자를 지킨다', () => {
+  assert.equal(keepExtension('바다', 'IMG_1.jpg'), '바다.jpg')
+  assert.equal(keepExtension('바다.png', 'IMG_1.jpg'), '바다.png')
+  assert.equal(keepExtension('메모', '확장자없음'), '메모')
+})
+
+test('형식을 모르면 확장자로 추정한다', () => {
+  assert.equal(mimeOf('', 'a.MP4'), 'video/mp4')
+  assert.equal(mimeOf('image/png', 'a.mp4'), 'image/png')
+  assert.equal(mimeOf('', 'a'), 'application/octet-stream')
 })

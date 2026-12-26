@@ -19,7 +19,16 @@ export function h<K extends keyof HTMLElementTagNameMap>(
 }
 
 /** 확인·입력 대화상자. 취소하면 null */
-export function ask(opts: { title: string; message?: string; value?: string; ok: string; danger?: boolean; input?: string }) {
+export function ask(opts: {
+  title: string
+  message?: string
+  value?: string
+  ok: string
+  danger?: boolean
+  input?: string
+  /** 누르면 입력칸을 채우는 후보 [값, 이름] */
+  choices?: [string, string][]
+}) {
   return new Promise<string | null>((resolve) => {
     const input = opts.input
       ? h('input', { type: opts.input, value: opts.value ?? '', 'aria-label': opts.title, autocomplete: 'off' })
@@ -30,6 +39,15 @@ export function ask(opts: { title: string; message?: string; value?: string; ok:
       { method: 'dialog' },
       h('h2', {}, opts.title),
       opts.message ? h('p', {}, opts.message) : null,
+      input && opts.choices?.length
+        ? h(
+            'div',
+            { className: 'choices' },
+            ...opts.choices.map(([value, text]) =>
+              h('button', { type: 'button', onclick: () => (input.value = value) }, text),
+            ),
+          )
+        : null,
       input,
       h(
         'div',
@@ -45,7 +63,7 @@ export function ask(opts: { title: string; message?: string; value?: string; ok:
       e.preventDefault()
       close('ok')
     }
-    input?.select()
+    if (!opts.choices?.length) input?.select()
   })
 }
 

@@ -32,8 +32,8 @@ export function createDemoDrive(): Drive {
   let nextId = 1000
   return {
     account: { name: '체험 계정', premium: false },
-    async list(onBatch) {
-      onBatch(sample())
+    async list(onBatch, _signal, newerThan = 0) {
+      if (!newerThan) onBatch(sample())
     },
     async thumbnail(item) {
       const file = files.get(item.id)

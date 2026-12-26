@@ -57,6 +57,8 @@ export function applySettings(s: Settings) {
   const root = document.documentElement
   root.dataset.theme = s.theme
   root.dataset.tile = s.tile
+  const dark = s.theme === 'dark' || (s.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches)
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#1a202c' : '#ffffff')
   root.classList.toggle('no-motion', !s.motion)
   root.classList.toggle('no-blur', !s.blur)
   root.classList.toggle('no-info', !s.info)

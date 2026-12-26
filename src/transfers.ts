@@ -2,6 +2,12 @@ import { h } from './dom.ts'
 import { leave } from './ui.ts'
 import { formatSize, type TransferOptions } from './drive.ts'
 
+/** 받은 뒤 사용자가 한 번 더 눌러야 끝나는 일(아이폰의 공유 창). 취소하면 false */
+export interface Finish {
+  label: string
+  run: () => Promise<boolean>
+}
+
 /** 업로드·다운로드를 순서대로 처리하고 진행률을 보여줍니다. */
 export function createTransfers() {
   const list = h('ul', {})
@@ -13,7 +19,7 @@ export function createTransfers() {
     if (active) e.preventDefault()
   })
 
-  function add(label: string, run: (opts: TransferOptions) => Promise<void>, explain: (e: unknown) => string) {
+  function add(label: string, run: (opts: TransferOptions) => Promise<Finish | void>, explain: (e: unknown) => string) {
     const abort = new AbortController()
     const bar = h('progress', { max: 1, value: 0 })
     const status = h('small', {}, '대기 중')
@@ -34,7 +40,7 @@ export function createTransfers() {
       try {
         abort.signal.throwIfAborted()
         status.textContent = '전송 중'
-        await run({
+        const finish = await run({
           signal: abort.signal,
           onProgress: (done, total) => {
             bar.value = total ? done / total : 0
@@ -42,6 +48,17 @@ export function createTransfers() {
           },
         })
         bar.value = 1
+        if (finish) {
+          status.textContent = `다 받았습니다. ‘${finish.label}’을 눌러 주세요.`
+          button.textContent = '닫기'
+          button.onclick = remove
+          const save = h('button', { className: 'primary', onclick: () => finish.run().then(
+            (ok) => ok && remove(),
+            (e) => (status.textContent = `실패: ${explain(e)}`),
+          ) }, finish.label)
+          row.append(save)
+          return
+        }
         status.textContent = '완료'
         setTimeout(remove, 2500)
       } catch (e) {

@@ -4,6 +4,7 @@ import {
   cleanFolder,
   formatSize,
   inFolder,
+  keepExtension,
   type Drive,
   type DriveItem,
   type Kind,
@@ -12,13 +13,15 @@ import { explain } from './errors.ts'
 import {
   clearOfflineData,
   loadPhoto,
+  loadThumb,
   OFFLINE_MESSAGE,
   removePhoto,
+  removeThumb,
   savePhoto,
   saveSnapshot,
   saveThumb,
 } from './offline.ts'
-import { chooseTarget, toBlob } from './save.ts'
+import { chooseTarget, savesByShare, share, shareable, toBlob } from './save.ts'
 import { applySettings, loadSettings, type Settings } from './settings.ts'
 import { createTransfers } from './transfers.ts'
 import { openDialog, popupMenu, segmented, toggle } from './ui.ts'
@@ -63,7 +66,13 @@ export function showDrive(
   const thumbs = new Map<number, string>()
   // 빈 폴더는 파일이 생기기 전까지 이 브라우저에만 남습니다.
   const DRAFTS = 'saved-drive-folders'
-  let drafts: string[] = isDemo ? [] : JSON.parse(localStorage.getItem(DRAFTS) ?? '[]')
+  let drafts: string[] = []
+  try {
+    const saved = isDemo ? [] : JSON.parse(localStorage.getItem(DRAFTS) ?? '[]')
+    if (Array.isArray(saved)) drafts = saved.filter((d) => typeof d === 'string')
+  } catch {
+    // 깨진 값은 버립니다.
+  }
   let folder = startFolder
   let query = ''
   let kind: Kind | null = null
@@ -73,15 +82,18 @@ export function showDrive(
   let limit = PAGE
   let loading = new AbortController()
   let busy = false
+  let changing = false // 이동·이름 변경 중에는 목록을 새로 불러오지 않습니다.
   // 저장해 둔 목록을 보는 중이면 읽기 전용입니다.
   const offlineSince = (drive as { offlineSince?: number }).offlineSince
   const offline = offlineSince !== undefined
   let loaded = false
   let saveTimer = 0
+  let syncedAt = 0
 
   const transfers = createTransfers()
 
   const saveDrafts = () => {
+    drafts = [...new Set(drafts)]
     if (!isDemo) localStorage.setItem(DRAFTS, JSON.stringify(drafts))
   }
   const allFolders = () => [...new Set([...drafts, ...[...items.values()].map((i) => i.folder)])]
@@ -98,14 +110,20 @@ export function showDrive(
     if (thumbWorkers >= 3) return
     thumbWorkers++
     for (let job = thumbQueue.shift(); job; job = thumbQueue.shift()) {
+      const { id } = job.item
       if (!job.el.isConnected) continue
       try {
-        const blob = await drive.thumbnail(job.item)
-        if (!blob) continue
-        if (!isDemo && !offline) saveThumb(job.item.id, blob)
-        const url = thumbs.get(job.item.id) ?? URL.createObjectURL(blob)
-        thumbs.set(job.item.id, url)
-        job.el.replaceChildren(h('img', { src: url, alt: '', className: 'fresh' }))
+        if (!thumbs.has(id)) {
+          // 전에 받은 썸네일이 있으면 다시 받지 않습니다.
+          const saved = isDemo ? undefined : await loadThumb(id)
+          const blob = saved ?? (await drive.thumbnail(job.item))
+          if (!blob) continue
+          if (!saved && !isDemo && !offline) saveThumb(id, blob)
+          if (!thumbs.has(id)) thumbs.set(id, URL.createObjectURL(blob))
+        }
+        // 받는 사이 목록이 다시 그려졌을 수 있어 지금 화면의 칸을 찾습니다.
+        const el = list.querySelector(`.thumb[data-id="${id}"]`)
+        el?.replaceChildren(h('img', { src: thumbs.get(id)!, alt: '', className: 'fresh' }))
       } catch {
         // 미리보기가 없으면 종류 표시를 그대로 둡니다.
       }
@@ -206,6 +224,7 @@ export function showDrive(
     query = search.value.trim().toLowerCase()
     limit = PAGE
     entering = true
+    selected.clear() // 안 보이는 파일이 선택된 채 지워지지 않게 합니다.
     render()
   }
   picker.onchange = () => {
@@ -302,6 +321,7 @@ export function showDrive(
               kind = kind === k ? null : k
               limit = PAGE
               entering = true
+              selected.clear()
               render()
             },
           },
@@ -314,23 +334,26 @@ export function showDrive(
     shelf.replaceChildren(h('p', {}, h('b', {}, formatSize(size)), ` 보관 중, 파일 ${items.size}개`), bar, legend)
   }
 
+  function openFolder(path: string) {
+    folder = path
+    selected.clear()
+    limit = PAGE
+    entering = true
+    render()
+    window.scrollTo(0, 0)
+  }
+
   function renderCrumbs() {
     const parts = folder ? folder.split('/') : []
-    const go = (path: string) => () => {
-      folder = path
-      selected.clear()
-      limit = PAGE
-      entering = true
-      render()
-    }
+    const go = (path: string) => () => openFolder(path)
     crumbs.replaceChildren(h('button', { className: 'link', onclick: go('') }, '전체'))
     parts.forEach((part, i) =>
       crumbs.append('/', h('button', { className: 'link', onclick: go(parts.slice(0, i + 1).join('/')) }, part)),
     )
     if (folder && !offline) {
       crumbs.append(
-        h('button', { className: 'quiet', onclick: renameFolder }, '폴더 이름 바꾸기'),
-        h('button', { className: 'quiet', onclick: removeFolder }, '폴더 삭제'),
+        h('button', { className: 'quiet', disabled: busy, onclick: renameFolder }, '폴더 이름 바꾸기'),
+        h('button', { className: 'quiet', disabled: busy, onclick: removeFolder }, '폴더 삭제'),
       )
     }
   }
@@ -381,7 +404,7 @@ export function showDrive(
       { className: 'folder' },
       h(
         'button',
-        { className: 'open', onclick: () => ((folder = path), (limit = PAGE), (entering = true), selected.clear(), render()) },
+        { className: 'open', onclick: () => openFolder(path) },
         h('span', { className: 'thumb' }),
         h('span', { className: 'name', title: name }, name),
         h('small', {}, inside.length ? `${inside.length}개, ${formatSize(inside.reduce((s, i) => s + i.size, 0))}` : '비어 있음'),
@@ -403,7 +426,7 @@ export function showDrive(
       h(
         'button',
         { className: 'link', onclick: () => (shown.forEach((i) => selected.add(i.id)), render()) },
-        `보이는 ${shown.length}개 모두 선택`,
+        `이 목록 ${shown.length}개 모두 선택`,
       ),
       h('button', { className: 'link', onclick: () => (selected.clear(), render()) }, '선택 해제'),
     )
@@ -411,6 +434,8 @@ export function showDrive(
 
   function render() {
     observer.disconnect()
+    // 보고 있던 종류의 파일이 모두 없어지면 필터를 풉니다.
+    if (kind && !busy && ![...items.values()].some((i) => i.kind === kind)) kind = null
     onFolder(folder)
     renderShelf()
     renderCrumbs()
@@ -436,10 +461,29 @@ export function showDrive(
   }
 
   // ── 동작 ──
+  /** 다른 기기에서 새로 저장한 것만 가볍게 받아 옵니다. */
+  async function syncNew() {
+    if (isDemo || offline || busy || !loaded || document.visibilityState !== 'visible') return
+    if (!navigator.onLine || Date.now() - syncedAt < 20_000) return
+    syncedAt = Date.now()
+    try {
+      const fresh: DriveItem[] = []
+      await drive.list((batch) => fresh.push(...batch), loading.signal, Math.max(0, ...items.keys()))
+      const added = fresh.filter((i) => !items.has(i.id))
+      if (!added.length || busy) return
+      for (const item of added) items.set(item.id, item)
+      render()
+    } catch {
+      // 다음에 다시 시도합니다. 직접 새로고침하면 오류를 보여줍니다.
+    }
+  }
+
   async function refresh() {
+    if (changing) return
     loading.abort()
     const current = (loading = new AbortController())
     const seen = new Set<number>()
+    const before = new Set(items.keys()) // 불러오는 사이 올린 파일은 지우지 않습니다.
     status.textContent = '저장된 메시지를 불러오는 중…'
     busy = true
     try {
@@ -453,13 +497,15 @@ export function showDrive(
         render()
       }, current.signal)
       if (current.signal.aborted) return
-      for (const id of items.keys()) if (!seen.has(id)) items.delete(id)
+      for (const id of before) if (!seen.has(id)) items.delete(id)
+      syncedAt = Date.now()
       busy = false
       loaded = true
       render()
     } catch (e) {
       if (current.signal.aborted) return
       busy = false
+      render()
       status.textContent = `불러오지 못했습니다. ${explain(e)} 새로고침해 주세요.`
     }
   }
@@ -486,6 +532,24 @@ export function showDrive(
   }
 
   async function download(chosen: DriveItem[]) {
+    if (savesByShare()) {
+      const total = chosen.reduce((sum, i) => sum + i.size, 0)
+      return transfers.add(
+        chosen.length === 1 ? `받기 ${chosen[0].name}` : `받기 ${chosen.length}개`,
+        async ({ signal, onProgress }) => {
+          const files: File[] = []
+          let before = 0
+          for (const item of chosen) {
+            const blob = await content(item, { signal, onProgress: (done) => onProgress(before + done, total) })
+            signal.throwIfAborted()
+            if (blob) files.push(shareable(item, blob))
+            before += item.size
+          }
+          return { label: '저장', run: () => share(files) }
+        },
+        explain,
+      )
+    }
     try {
       const target = await chooseTarget(chosen)
       if (!target) return
@@ -497,6 +561,10 @@ export function showDrive(
 
   /** 여러 항목을 순서대로 바꿉니다. 실패하면 멈추고 어디까지 됐는지 알려 줍니다. */
   async function apply(targets: DriveItem[], change: (i: DriveItem) => { folder?: string; name?: string }): Promise<boolean> {
+    if (busy) {
+      toast('목록을 불러오는 중입니다. 끝난 뒤 다시 해 주세요.')
+      return false
+    }
     // 이미 원하는 상태인 항목은 건드리지 않습니다(전달 메시지의 불필요한 복사 방지).
     targets = targets.filter((i) => Object.entries(change(i)).some(([key, value]) => i[key as 'folder' | 'name'] !== value))
     const forwarded = targets.filter((i) => i.forwarded).length
@@ -508,7 +576,9 @@ export function showDrive(
       })
       if (ok === null) return false
     }
-    busy = true
+    loading.abort()
+    loading = new AbortController()
+    busy = changing = true
     let done = 0
     let failure = ''
     for (const item of targets) {
@@ -524,7 +594,7 @@ export function showDrive(
         break
       }
     }
-    busy = false
+    busy = changing = false
     render()
     if (failure) toast(failure)
     return !failure
@@ -540,22 +610,30 @@ export function showDrive(
   }
 
   async function move(chosen: DriveItem[]) {
-    const known = childFolders(allFolders(), '')
+    const movable = chosen.filter((i) => i.editable)
+    if (!movable.length) return toast('스티커와 원형 영상은 옮길 수 없습니다.')
+    const known = allFolders().filter(Boolean).sort((a, b) => a.localeCompare(b, 'ko'))
     const value = await ask({
       title: '폴더로 이동',
-      message: `‘사진/여행’처럼 /로 하위 폴더를 만듭니다. 비워 두면 최상위로 옮깁니다.${known.length ? ` 지금 있는 폴더: ${known.join(', ')}` : ''}`,
+      message: '폴더를 고르거나 새 이름을 적으세요. ‘사진/여행’처럼 /로 하위 폴더를 만듭니다.',
+      choices: [['', '최상위'], ...known.map((f): [string, string] => [f, f])],
       input: 'text',
       value: folder,
       ok: '이동',
     })
     if (value === null) return
     const to = cleanFolder(value)
-    if (await apply(chosen, () => ({ folder: to }))) toast(`${chosen.length}개를 ${to || '최상위'}(으)로 옮겼습니다.`)
+    if (!(await apply(movable, () => ({ folder: to })))) return
+    const skipped = chosen.length - movable.length
+    toast(`${movable.length}개를 ‘${to || '최상위'}’ 폴더로 옮겼습니다.${skipped ? ` 스티커·원형 영상 ${skipped}개는 옮길 수 없습니다.` : ''}`)
   }
 
   async function rename(item: DriveItem) {
-    const name = await ask({ title: '이름 바꾸기', input: 'text', value: item.name, ok: '바꾸기' })
-    if (!name?.trim() || name === item.name) return
+    if (!item.editable) return toast('스티커와 원형 영상은 이름을 바꿀 수 없습니다.')
+    const value = await ask({ title: '이름 바꾸기', input: 'text', value: item.name, ok: '바꾸기' })
+    if (!value?.trim()) return
+    const name = item.kind === 'note' ? value.trim() : keepExtension(value.trim(), item.name)
+    if (name === item.name) return
     await apply([item], () => ({ name }))
   }
 
@@ -605,6 +683,7 @@ export function showDrive(
       await drive.remove(chosen)
       for (const i of chosen) {
         removePhoto(i.id)
+        removeThumb(i.id)
         items.delete(i.id)
         selected.delete(i.id)
       }
@@ -630,6 +709,21 @@ export function showDrive(
     const abort = new AbortController()
     const body = h('div', { className: 'body' })
     let url = ''
+    let loadedFile: File | null = null
+    const save = h(
+      'button',
+      {
+        className: 'primary',
+        disabled: offline,
+        onclick: () => {
+          // 이미 받아 둔 파일은 바로 공유 창을 엽니다.
+          if (loadedFile) return void share([loadedFile]).catch((e) => (body.textContent = explain(e)))
+          close() // 진행 상황이 창 뒤에 가려지지 않게 합니다.
+          download([item])
+        },
+      },
+      '다운로드',
+    )
     const dialog = h(
       'dialog',
       { className: 'preview' },
@@ -640,7 +734,7 @@ export function showDrive(
         'div',
         { className: 'row end' },
         h('button', { onclick: () => close() }, '닫기'),
-        h('button', { className: 'primary', disabled: offline, onclick: () => download([item]) }, '다운로드'),
+        save,
       ),
     )
     dialog.onclose = () => {
@@ -665,6 +759,10 @@ export function showDrive(
         if (abort.signal.aborted) return
         if (!blob) return needsNetwork()
         url = URL.createObjectURL(blob)
+        if (savesByShare()) {
+          loadedFile = shareable(item, blob)
+          save.disabled = false
+        }
         const el =
           item.kind === 'image' ? h('img', { src: url, alt: item.name })
           : item.kind === 'video' ? h('video', { src: url, controls: true })
@@ -691,6 +789,7 @@ export function showDrive(
       location.reload()
     } catch (e) {
       toast(`로그아웃하지 못했습니다. ${explain(e)}`)
+      refresh()
     }
   }
 
@@ -723,8 +822,19 @@ export function showDrive(
     if (offline) location.reload()
     else if (!isDemo) refresh()
   })
+  document.addEventListener('visibilitychange', syncNew)
+  window.setInterval(syncNew, 60_000)
+
+  // 휴대폰에서는 머리글이 두 줄이라, 선택 막대가 그 아래에 붙도록 높이를 알려 줍니다.
+  const header = root.querySelector('header')!
+  new ResizeObserver(() => root.style.setProperty('--header', `${header.offsetHeight}px`)).observe(header)
+
+  // 저장 공간이 부족해도 브라우저가 로그인 정보를 함부로 지우지 않게 요청합니다.
+  if (!isDemo) navigator.storage?.persist?.().catch(() => {})
+
   window.addEventListener('offline', () => toast('인터넷 연결이 끊겼습니다.'))
 
   render()
+  window.scrollTo(0, 0) // 로그인 화면에서 내려가 있던 위치를 되돌립니다.
   refresh()
 }

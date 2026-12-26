@@ -26,6 +26,8 @@ export function openDialog(dialog: HTMLDialogElement) {
   return close
 }
 
+const openMenus = new WeakMap<HTMLElement, () => void>()
+
 /** 브라우저 기본 선택창 대신 사이트 안에 뜨는 메뉴 */
 export function popupMenu<T extends string>(
   anchor: HTMLElement,
@@ -34,11 +36,14 @@ export function popupMenu<T extends string>(
   current: T,
   pick: (value: T) => void,
 ) {
-  if (anchor.getAttribute('aria-expanded') === 'true') return
+  // 열려 있을 때 다시 누르면 닫습니다.
+  const opened = openMenus.get(anchor)
+  if (opened) return opened()
   const menu = h('div', { className: 'menu', role: 'menu', 'aria-label': label })
   const abort = new AbortController()
   const close = (refocus = true) => {
     abort.abort()
+    openMenus.delete(anchor)
     anchor.setAttribute('aria-expanded', 'false')
     if (refocus) anchor.focus({ preventScroll: true })
     leave(menu, () => menu.remove())
@@ -60,6 +65,7 @@ export function popupMenu<T extends string>(
     )
   }
   document.body.append(menu)
+  openMenus.set(anchor, close)
   anchor.setAttribute('aria-expanded', 'true')
 
   const a = anchor.getBoundingClientRect()

@@ -27,6 +27,14 @@ async function openDemo() {
   open(createDemoDrive(), true)
 }
 
+// 새 버전이 배포되면 옛 조각 파일이 서버에서 사라집니다. 그때는 새 화면을 받습니다.
+window.addEventListener('vite:preloadError', () => {
+  const last = Number(sessionStorage.getItem('saved-drive-reloaded'))
+  if (!navigator.onLine || Date.now() - last < 15_000) return
+  sessionStorage.setItem('saved-drive-reloaded', String(Date.now()))
+  location.reload()
+})
+
 if (import.meta.env.PROD) watchForUpdates(() => ({ folder, demo }))
 
 async function start() {

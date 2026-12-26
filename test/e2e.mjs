@@ -64,6 +64,26 @@ try {
   assert.equal(await page.locator('select').count(), 0)
   await page.locator('.menu').waitFor({ state: 'detached' })
 
+  // 다시 누르면 닫힘
+  await page.locator('.sort').click()
+  await page.locator('.menu').waitFor()
+  await page.locator('.sort').click()
+  await page.locator('.menu').waitFor({ state: 'detached' })
+
+  // 이름을 바꿔도 확장자는 유지
+  await page.getByLabel('<b>새파일</b>.txt 선택').check()
+  await page.getByRole('button', { name: '이름 바꾸기', exact: true }).click()
+  await page.locator('dialog input').fill('바뀐파일')
+  await page.getByRole('button', { name: '바꾸기', exact: true }).click()
+  await page.locator('.files .name', { hasText: '바뀐파일.txt' }).waitFor()
+
+  // 필터 중인 종류를 모두 지우면 필터가 풀림
+  await page.locator('.legend').getByRole('button', { name: /^메모/ }).click()
+  await page.getByLabel('장보기 목록 선택').check()
+  await page.getByRole('button', { name: '삭제', exact: true }).click()
+  await page.locator('dialog').getByRole('button', { name: '삭제' }).click()
+  await page.locator('.folder .name', { hasText: '회사' }).waitFor()
+
   // 설정: 바둑판, 어두운 테마, 새로고침해도 유지
   await page.getByRole('button', { name: '설정' }).click()
   await page.getByRole('radio', { name: '바둑판' }).click()
@@ -95,6 +115,34 @@ try {
     await page.locator('dialog').waitFor({ state: 'detached' })
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, '모바일 가로 넘침')
   }
+  // 아이폰: 받은 뒤 공유 창으로 저장
+  const phone = await browser.newContext({ ...playwright.devices['iPhone 13'] })
+  await phone.addInitScript(() => {
+    navigator.canShare = () => true
+    navigator.share = async ({ files }) => void (window.shared = files.map((f) => `${f.name} ${f.type}`))
+  })
+  const mobile = await phone.newPage()
+  mobile.on('pageerror', (e) => errors.push(e.message))
+  await mobile.goto('http://localhost:4178/')
+  await mobile.getByText('계정 없이 먼저 둘러보기').click()
+  await mobile.locator('.shelf').waitFor()
+  assert.equal(await mobile.evaluate(() => scrollY), 0)
+  await mobile.getByLabel('백업_노트북.zip 선택').check()
+  await mobile.getByLabel('플레이리스트_드라이브.mp3 선택').check()
+  await mobile.getByRole('button', { name: '다운로드' }).click()
+  await mobile.locator('.transfers').getByRole('button', { name: '저장' }).waitFor()
+  await mobile.waitForTimeout(500)
+  if (shots) await mobile.screenshot({ path: `${shots}/share.png` })
+  await mobile.locator('.transfers').getByRole('button', { name: '저장' }).click()
+  await mobile.locator('.transfers').waitFor({ state: 'hidden' })
+  assert.deepEqual((await mobile.evaluate(() => window.shared)).sort(), ['백업_노트북.zip application/zip', '플레이리스트_드라이브.mp3 audio/mpeg'])
+  await mobile.getByRole('button', { name: '폴더로 이동' }).click()
+  await mobile.waitForTimeout(500)
+  if (shots) await mobile.screenshot({ path: `${shots}/move.png` })
+  await mobile.locator('.choices').getByRole('button', { name: '사진/여행' }).click()
+  await mobile.getByRole('button', { name: '이동', exact: true }).click()
+  await mobile.getByText('‘사진/여행’ 폴더로 옮겼습니다').waitFor()
+
   assert.deepEqual(errors, [])
   console.log('e2e 통과')
 } finally {

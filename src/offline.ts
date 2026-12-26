@@ -80,6 +80,11 @@ export async function loadPhoto(id: number): Promise<Blob | undefined> {
 
 export const removePhoto = (id: IDBValidKey) => quietly(withStore('photos', 'readwrite', (s) => s.delete(id)))
 
+export const loadThumb = (id: number) =>
+  quietly(withStore<Blob | undefined>('thumbs', 'readonly', (s) => s.get(id)))
+
+export const removeThumb = (id: number) => quietly(withStore('thumbs', 'readwrite', (s) => s.delete(id)))
+
 export async function clearOfflineData() {
   await quietly(withStore('snapshot', 'readwrite', (s) => s.clear()))
   await quietly(withStore('thumbs', 'readwrite', (s) => s.clear()))
@@ -98,7 +103,7 @@ export function offlineDrive({ account, items, savedAt }: Snapshot): Drive & { o
       onBatch(items)
     },
     async thumbnail(item) {
-      return (await quietly(withStore<Blob | undefined>('thumbs', 'readonly', (s) => s.get(item.id)))) ?? null
+      return (await loadThumb(item.id)) ?? null
     },
     upload: refuse,
     download: refuse,

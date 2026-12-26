@@ -3,6 +3,7 @@ import {
   cleanName,
   formatCaption,
   kindFromMime,
+  mimeOf,
   parseCaption,
   type Account,
   type Drive,
@@ -53,9 +54,9 @@ class TelegramDrive implements Drive {
     this.account = account
   }
 
-  async list(onBatch: (items: DriveItem[]) => void, signal: AbortSignal): Promise<void> {
+  async list(onBatch: (items: DriveItem[]) => void, signal: AbortSignal, newerThan = 0): Promise<void> {
     let batch: DriveItem[] = []
-    for await (const msg of this.client.iterHistory('me')) {
+    for await (const msg of this.client.iterHistory('me', { minId: newerThan })) {
       if (signal.aborted) return
       const item = this.toItem(msg)
       if (item) batch.push(item)
@@ -115,6 +116,22 @@ class TelegramDrive implements Drive {
     return msg
   }
 
+  /**
+   * 텔레그램의 파일 주소는 몇 시간이 지나면 만료됩니다.
+   * 만료되면 메시지를 다시 받아 한 번 더 시도합니다.
+   */
+  private async withFreshFile<T>(item: DriveItem, run: (msg: Message) => Promise<T>): Promise<T> {
+    try {
+      return await run(this.message(item))
+    } catch (e) {
+      if (!/^FILE_REFERENCE_/.test(String((e as { text?: unknown })?.text))) throw e
+      const [msg] = await this.client.getMessages('me', [item.id])
+      if (!msg) throw new Error('텔레그램에서 이미 지워진 파일입니다.')
+      this.messages.set(item.id, msg)
+      return run(msg)
+    }
+  }
+
   private fileOf(msg: Message) {
     const media = msg.media
     switch (media?.type) {
@@ -131,21 +148,21 @@ class TelegramDrive implements Drive {
   }
 
   async thumbnail(item: DriveItem): Promise<Blob | null> {
-    const file = this.fileOf(this.message(item))
-    const thumb = file?.getThumbnail('m') ?? file?.thumbnails.find((t) => !t.isVideo && t.type !== 'i' && t.type !== 'j')
-    if (!thumb) return null
-    const bytes = await this.client.downloadAsBuffer(thumb)
-    return new Blob([bytes as BlobPart], { type: 'image/jpeg' })
+    return this.withFreshFile(item, async (msg) => {
+      const file = this.fileOf(msg)
+      const thumb = file?.getThumbnail('m') ?? file?.thumbnails.find((t) => !t.isVideo && t.type !== 'i' && t.type !== 'j')
+      if (!thumb) return null
+      const bytes = await this.client.downloadAsBuffer(thumb)
+      return new Blob([bytes as BlobPart], { type: 'image/jpeg' })
+    })
   }
 
   async upload(file: File, folder: string, { onProgress, signal }: TransferOptions): Promise<DriveItem> {
     const caption = formatCaption('', folder, '')
     // 원본 그대로 보관하려고 사진·영상도 모두 '파일'로 올립니다.
-    const media = InputMedia.document(file, {
-      fileName: file.name,
-      fileMime: file.type || 'application/octet-stream',
-      caption,
-    })
+    // 형식을 모르는 파일은 라이브러리가 빈 형식으로 보내므로 미리 채웁니다.
+    const source = file.type ? file : new File([file], file.name, { type: mimeOf('', file.name) })
+    const media = InputMedia.document(source, { fileName: file.name, caption })
     const msg = await this.client.sendMedia('me', media, { progressCallback: onProgress, abortSignal: signal })
     const item = this.toItem(msg)
     if (!item) throw new Error('업로드한 파일을 읽지 못했습니다.')
@@ -153,32 +170,37 @@ class TelegramDrive implements Drive {
   }
 
   async download(item: DriveItem, sink: (chunk: Uint8Array) => Promise<void>, { onProgress, signal }: TransferOptions) {
-    const msg = this.message(item)
-    const file = this.fileOf(msg)
-    if (!file) {
-      await sink(new TextEncoder().encode(msg.text))
+    if (item.kind === 'note') {
+      await sink(new TextEncoder().encode(item.note))
       return
     }
     let done = 0
-    let pending = 0
-    let wake: (() => void)[] = []
-    const iterable = this.client.downloadAsIterable(file, {
-      abortSignal: signal,
-      // 디스크 쓰기가 느리면 받기를 잠시 멈춰 메모리가 불지 않게 합니다.
-      throttle: (size) => {
-        pending += size
-        if (pending < 16 * 1024 * 1024) return
-        return new Promise<void>((r) => wake.push(r))
-      },
+    await this.withFreshFile(item, async (msg) => {
+      const file = this.fileOf(msg)
+      if (!file) throw new Error('파일이 없는 메시지입니다.')
+      let pending = 0
+      let wake: (() => void)[] = []
+      const iterable = this.client.downloadAsIterable(file, {
+        abortSignal: signal,
+        offset: done, // 중간에 주소가 만료되면 받은 데서부터 잇습니다.
+        // 디스크 쓰기가 느리면 받기를 잠시 멈춰 메모리가 불지 않게 합니다.
+        throttle: (size) => {
+          pending += size
+          if (pending < 16 * 1024 * 1024) return
+          return new Promise<void>((r) => wake.push(r))
+        },
+      })
+      for await (const chunk of iterable) {
+        await sink(chunk)
+        pending = Math.max(0, pending - chunk.length)
+        wake.forEach((r) => r())
+        wake = []
+        done += chunk.length
+        onProgress(done, item.size)
+      }
+      signal.throwIfAborted()
+      if (file.type !== 'photo' && done < item.size) throw new Error('파일을 끝까지 받지 못했습니다. 다시 시도해 주세요.')
     })
-    for await (const chunk of iterable) {
-      await sink(chunk)
-      pending = Math.max(0, pending - chunk.length)
-      wake.forEach((r) => r())
-      wake = []
-      done += chunk.length
-      onProgress(done, item.size)
-    }
   }
 
   async update(item: DriveItem, changes: { folder?: string; name?: string }): Promise<DriveItem> {
@@ -205,7 +227,7 @@ class TelegramDrive implements Drive {
       // sendCopy는 글 메시지의 새 내용을 무시하므로 글은 직접 보냅니다.
       next = isNote
         ? await this.client.sendText('me', caption)
-        : await this.client.sendCopy({ toChatId: 'me', message: msg, caption })
+        : await this.withFreshFile(item, (message) => this.client.sendCopy({ toChatId: 'me', message, caption }))
       await this.client.deleteMessagesById('me', [msg.id])
       this.messages.delete(msg.id)
     } else {
@@ -225,7 +247,12 @@ class TelegramDrive implements Drive {
   }
 
   async logOut(): Promise<void> {
-    await this.client.logOut()
+    try {
+      await this.client.logOut()
+    } catch (e) {
+      // 다른 기기에서 이미 끊은 세션이면 이 브라우저만 정리하면 됩니다.
+      if (!(tl.RpcError.is(e) && e.code === 401)) throw e
+    }
     await this.client.destroy()
     indexedDB.deleteDatabase(STORAGE)
   }

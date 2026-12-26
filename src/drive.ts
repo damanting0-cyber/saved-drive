@@ -28,7 +28,8 @@ export interface TransferOptions {
 
 export interface Drive {
   account: Account
-  list(onBatch: (items: DriveItem[]) => void, signal: AbortSignal): Promise<void>
+  /** newerThan을 주면 그 메시지보다 새로운 것만 불러옵니다. */
+  list(onBatch: (items: DriveItem[]) => void, signal: AbortSignal, newerThan?: number): Promise<void>
   thumbnail(item: DriveItem): Promise<Blob | null>
   upload(file: File, folder: string, opts: TransferOptions): Promise<DriveItem>
   download(item: DriveItem, sink: (chunk: Uint8Array) => Promise<void>, opts: TransferOptions): Promise<void>
@@ -81,6 +82,33 @@ export function kindFromMime(mime: string, fileName = ''): Kind {
   if (/\.(mp4|mov|mkv|webm|avi)$/i.test(fileName)) return 'video'
   if (/\.(mp3|m4a|flac|wav|ogg|opus)$/i.test(fileName)) return 'audio'
   return 'document'
+}
+
+const MIME: Record<string, string> = {
+  jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', heic: 'image/heic',
+  mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm',
+  mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', flac: 'audio/flac', ogg: 'audio/ogg',
+  pdf: 'application/pdf', txt: 'text/plain', zip: 'application/zip',
+}
+
+/** 종류를 모르는 파일은 확장자로 추정합니다(사파리는 형식이 맞아야 재생합니다). */
+export function mimeOf(mime: string, name: string): string {
+  if (mime && mime !== 'application/octet-stream') return mime
+  return MIME[name.split('.').pop()!.toLowerCase()] ?? 'application/octet-stream'
+}
+
+/** 이름을 바꿀 때 확장자를 빠뜨리면 원래 것을 붙입니다. */
+export function keepExtension(name: string, old: string): string {
+  const ext = /\.[a-z0-9]{1,8}$/i
+  const lost = old.match(ext)?.[0]
+  return lost && !ext.test(name) ? name + lost : name
+}
+
+/** 010으로 시작하는 번호를 국제 형식으로 바꿉니다. */
+export function normalizePhone(input: string): string {
+  const digits = input.replace(/[^\d+]/g, '')
+  if (/^0[1-9]/.test(digits)) return `+82${digits.slice(1)}`
+  return digits.replace(/^00/, '+').replace(/^\+?820/, '+82')
 }
 
 /** 현재 폴더 바로 아래의 하위 폴더 이름 */

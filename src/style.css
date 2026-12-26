@@ -12,7 +12,7 @@
   --audio: #0f8a7a;
   --document: #d98a0b;
   --note: #7d8799;
-  --glass: rgb(255 255 255 / 0.72);
+  --glass: rgb(255 255 255 / 0.82);
   --tint: #e6ecfd;
   --warn: #fdf0cd;
   --accent: #2450d6;
@@ -104,7 +104,7 @@ header input[type='search'] { max-width: 420px; margin-right: auto; }
 
 .toolbar { display: flex; gap: 8px; align-items: center; margin: 24px 0 8px; flex-wrap: wrap; }
 .crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-right: auto; font-weight: 600; }
-.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 12px; background: color-mix(in srgb, var(--tint) 78%, transparent); border-radius: 10px; position: sticky; top: 64px; z-index: 1; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 12px; background: color-mix(in srgb, var(--tint) 78%, transparent); border-radius: 10px; position: sticky; top: calc(var(--header, 64px) + 8px); z-index: 1; }
 .status { color: var(--dim); }
 .status:empty { display: none; }
 
@@ -157,7 +157,6 @@ dialog.preview { width: min(840px, calc(100vw - 32px)); }
   .brand { margin-right: auto; }
   header input[type='search'] { order: 5; max-width: none; }
   .drive main { padding: 16px 12px 160px; }
-  .actions { top: 112px; }
   .files li { padding-left: 10px; }
   .files li.folder { padding-left: 36px; }
   .files.grid li { padding: 0; }
@@ -272,3 +271,7 @@ dialog.closing[open]::backdrop { animation: fade-out 0.18s var(--ease) forwards;
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::backdrop { animation: none !important; transition: none !important; }
 }
+
+.choices { display: flex; flex-wrap: wrap; gap: 6px; max-height: 30vh; overflow: auto; margin-bottom: 12px; }
+.choices button { padding: 5px 12px; border-radius: 99px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.transfers li button.primary { grid-column: 1 / -1; margin-top: 8px; }

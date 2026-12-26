@@ -52,3 +52,33 @@ test('바뀐 것이 없으면 아무 요청도 보내지 않는다', async () =>
   await drive.update(item, { folder: '업무' })
   assert.deepEqual(calls, [])
 })
+
+test('파일 주소가 만료되면 메시지를 다시 받아 받던 데서 잇는다', async () => {
+  const { item } = await setup({ media: { ...file, fileSize: 8192 } })
+  const offsets: number[] = []
+  let renewed = 0
+  const msg = { id: 7, text: '', entities: [], media: { ...file, fileSize: 8192 }, forward: null, date: new Date(0) }
+  const drive = await openDrive({
+    getMe: async () => ({ displayName: 'x', isPremium: false }),
+    async *iterHistory() {
+      yield msg
+    },
+    getMessages: async () => (renewed++, [msg]),
+    async *downloadAsIterable(_: unknown, { offset }: { offset: number }) {
+      offsets.push(offset)
+      yield new Uint8Array(4096)
+      if (!renewed) throw Object.assign(new Error('expired'), { text: 'FILE_REFERENCE_EXPIRED' })
+    },
+  } as never)
+  await drive.list(() => {}, new AbortController().signal)
+  let size = 0
+  await drive.download(item, async (c) => void (size += c.length), { onProgress() {}, signal: new AbortController().signal })
+  assert.deepEqual([offsets, renewed, size], [[0, 4096], 1, 8192])
+})
+
+test('메모를 내려받을 때 폴더 태그는 빼고 저장한다', async () => {
+  const { drive, item } = await setup({ text: '본문\n📁 업무' })
+  let text = ''
+  await drive.download(item, async (c) => void (text += new TextDecoder().decode(c)), { onProgress() {}, signal: new AbortController().signal })
+  assert.equal(text, '본문')
+})

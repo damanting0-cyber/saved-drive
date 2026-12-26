@@ -2,6 +2,8 @@
 const PREFIX = 'saved-drive-'
 const CACHE = PREFIX + '__VERSION__'
 const FILES = __FILES__
+// 글꼴은 버전이 바뀌어도 그대로이므로 따로 보관합니다.
+const FONTS = PREFIX + 'fonts'
 
 self.addEventListener('install', (e) => {
   e.waitUntil(
@@ -16,7 +18,7 @@ self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k.startsWith(PREFIX) && k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith(PREFIX) && k !== CACHE && k !== FONTS).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   )
 })
@@ -39,11 +41,12 @@ self.addEventListener('fetch', (e) => {
         }
         return (await cache.match('./index.html', { ignoreVary: true })) ?? fetch(request)
       }
-      const hit = await cache.match(request, { ignoreVary: true })
+      const store = request.url.endsWith('.woff2') ? await caches.open(FONTS) : cache
+      const hit = await store.match(request, { ignoreVary: true })
       if (hit) return hit
       const response = await fetch(request)
       // 글꼴처럼 처음 쓸 때 받는 파일도 다음을 위해 저장합니다.
-      if (response.ok && request.url.includes('/assets/')) await cache.put(request, response.clone())
+      if (response.ok && request.url.includes('/assets/')) await store.put(request, response.clone())
       return response
     })(),
   )

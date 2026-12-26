@@ -1,12 +1,33 @@
 import { SentCode, type TelegramClient } from '@mtcute/web'
 import qrcode from 'qrcode-generator'
 import { ask, h } from './dom.ts'
-import type { Drive } from './drive.ts'
+import { normalizePhone, type Drive } from './drive.ts'
 import { explain } from './errors.ts'
 import { clearOfflineData, loadSnapshot, offlineDrive } from './offline.ts'
 import { createClient, isRpc, openDrive, resume, type ApiKeys } from './telegram.ts'
 
 const KEYS = 'saved-drive-api'
+const PENDING = 'saved-drive-code'
+const PENDING_FOR = 5 * 60_000
+
+type Sent = Pick<SentCode, 'type' | 'phoneCodeHash'>
+
+// 코드를 보러 텔레그램 앱에 다녀오는 사이 화면이 새로 열려도, 코드를 다시 요청하지 않게 합니다.
+function savePending(phone: string, sent: Sent) {
+  const { type, phoneCodeHash } = sent
+  localStorage.setItem(PENDING, JSON.stringify({ phone, type, phoneCodeHash, at: Date.now() }))
+}
+
+function takePending(): ({ phone: string } & Sent) | null {
+  try {
+    const value = JSON.parse(localStorage.getItem(PENDING) ?? 'null')
+    if (value && Date.now() - value.at < PENDING_FOR) return value
+  } catch {
+    // 깨진 값은 버립니다.
+  }
+  localStorage.removeItem(PENDING)
+  return null
+}
 
 function builtinKeys(): ApiKeys | null {
   const apiId = Number(import.meta.env.VITE_TG_API_ID)
@@ -23,7 +44,11 @@ function savedKeys(): ApiKeys | null {
   }
 }
 
-export function showLogin(root: HTMLElement, done: (drive: Drive) => void, demo: () => void) {
+export function showLogin(root: HTMLElement, open: (drive: Drive) => void, demo: () => void) {
+  const done = (drive: Drive) => {
+    localStorage.removeItem(PENDING)
+    open(drive)
+  }
   const panel = h('section', { className: 'panel' })
   const error = h('p', { className: 'error', role: 'alert' })
   let client: TelegramClient | null = null
@@ -84,7 +109,7 @@ export function showLogin(root: HTMLElement, done: (drive: Drive) => void, demo:
   const demoButton = () => h('button', { type: 'button', className: 'link', onclick: demo }, '계정 없이 먼저 둘러보기')
 
   function keysStep() {
-    const id = field('api_id', { inputMode: 'numeric', pattern: '\\d+', value: String(savedKeys()?.apiId ?? '') })
+    const id = field('api_id', { inputMode: 'numeric', pattern: '\\s*\\d+\\s*', value: String(savedKeys()?.apiId ?? '') })
     const hash = field('api_hash', { value: savedKeys()?.apiHash ?? '', autocomplete: 'off' })
     show(
       h('h2', {}, '처음 한 번만 준비'),
@@ -134,19 +159,23 @@ export function showLogin(root: HTMLElement, done: (drive: Drive) => void, demo:
     if (drive) return done(drive)
     // 로그인이 끊긴 계정의 목록은 남기지 않습니다.
     await clearOfflineData()
-    phoneStep()
+    const pending = takePending()
+    if (pending) codeStep(pending.phone, pending)
+    else phoneStep()
   }
 
   function phoneStep() {
-    const phone = field('전화번호', { type: 'tel', placeholder: '+82 10 1234 5678', autocomplete: 'tel' })
+    const phone = field('전화번호', { type: 'tel', placeholder: '010 1234 5678', autocomplete: 'tel' })
     show(
       h('h2', {}, '텔레그램 계정 연결'),
       form(
         async () => {
-          const number = phone.input.value.replace(/[^\d+]/g, '')
+          const number = normalizePhone(phone.input.value)
           const sent = await client!.sendCode({ phone: number })
-          if (sent instanceof SentCode) codeStep(number, sent)
-          else done(await openDrive(client!))
+          if (sent instanceof SentCode) {
+            savePending(number, sent)
+            codeStep(number, sent)
+          } else done(await openDrive(client!))
         },
         phone.el,
         h('button', { className: 'primary' }, '인증 코드 받기'),
@@ -157,7 +186,7 @@ export function showLogin(root: HTMLElement, done: (drive: Drive) => void, demo:
     )
   }
 
-  function codeStep(phone: string, sent: SentCode) {
+  function codeStep(phone: string, sent: Sent) {
     const code = field('인증 코드', { inputMode: 'numeric', autocomplete: 'one-time-code' })
     show(
       h('h2', {}, '코드 입력'),
@@ -175,7 +204,7 @@ export function showLogin(root: HTMLElement, done: (drive: Drive) => void, demo:
         code.el,
         h('button', { className: 'primary' }, '연결'),
       ),
-      h('button', { type: 'button', className: 'link', onclick: phoneStep }, '번호 다시 입력'),
+      h('button', { type: 'button', className: 'link', onclick: () => (localStorage.removeItem(PENDING), phoneStep()) }, '번호 다시 입력'),
     )
   }
 
@@ -230,17 +259,30 @@ export function showLogin(root: HTMLElement, done: (drive: Drive) => void, demo:
     }
   }
 
-  const keys = builtinKeys() ?? savedKeys()
-  if (!keys) return keysStep()
-  show(demoButton())
-  connect(keys).catch(async (e) => {
-    keysStep()
-    error.textContent = explain(e)
+  const snapshotButton = async () => {
     const snapshot = await loadSnapshot()
-    if (snapshot) {
-      panel.append(
-        h('button', { type: 'button', onclick: () => done(offlineDrive(snapshot)) }, '저장된 목록 보기'),
+    if (!snapshot) return null
+    return h('button', { type: 'button', onclick: () => done(offlineDrive(snapshot)) }, '저장된 목록 보기')
+  }
+
+  async function start(keys: ApiKeys) {
+    // 연결이 느려도 기다리지 않고 볼 수 있게 합니다.
+    show(await snapshotButton(), demoButton())
+    try {
+      await connect(keys)
+    } catch (e) {
+      show(
+        h('h2', {}, '연결하지 못했습니다'),
+        h('button', { type: 'button', className: 'primary', onclick: () => start(keys) }, '다시 연결'),
+        await snapshotButton(),
+        builtinKeys() ? null : h('button', { type: 'button', className: 'link', onclick: keysStep }, 'api_id 바꾸기'),
+        demoButton(),
       )
+      error.textContent = explain(e)
     }
-  })
+  }
+
+  const keys = builtinKeys() ?? savedKeys()
+  if (keys) start(keys)
+  else keysStep()
 }
