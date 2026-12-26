@@ -31,7 +31,8 @@ export interface Drive {
   account: Account
   /** newerThan을 주면 그 메시지보다 새로운 것만 불러옵니다. */
   list(onBatch: (items: DriveItem[]) => void, signal: AbortSignal, newerThan?: number): Promise<void>
-  thumbnail(item: DriveItem): Promise<Blob | null>
+  /** large: 미리보기용으로 가장 쓸 만한 작은 이미지 */
+  thumbnail(item: DriveItem, large?: boolean): Promise<Blob | null>
   createFolder(path: string): Promise<DriveItem>
   upload(file: File, folder: string, opts: TransferOptions): Promise<DriveItem>
   download(item: DriveItem, sink: (chunk: Uint8Array) => Promise<void>, opts: TransferOptions): Promise<void>

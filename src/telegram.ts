@@ -152,10 +152,11 @@ class TelegramDrive implements Drive {
     }
   }
 
-  async thumbnail(item: DriveItem): Promise<Blob | null> {
+  async thumbnail(item: DriveItem, large = false): Promise<Blob | null> {
     return this.withFreshFile(item, async (msg) => {
       const file = this.fileOf(msg)
-      const thumb = file?.getThumbnail('m') ?? file?.thumbnails.find((t) => !t.isVideo && t.type !== 'i' && t.type !== 'j')
+      // 사진은 긴 변 800px(x)까지 있고, '파일'로 올린 것은 320px(m)뿐입니다.
+      const thumb = (large ? file?.getThumbnail('x') : null) ?? file?.getThumbnail('m') ?? file?.thumbnails.find((t) => !t.isVideo && t.type !== 'i' && t.type !== 'j')
       if (!thumb) return null
       const bytes = await this.client.downloadAsBuffer(thumb)
       return new Blob([bytes as BlobPart], { type: 'image/jpeg' })

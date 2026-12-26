@@ -38,6 +38,7 @@ const KINDS: Record<Kind, { label: string; badge: string }> = {
 const PAGE = 200
 // 미리보기는 파일 전체를 메모리에 올리므로 크기를 제한합니다.
 const PREVIEW_LIMITS = { image: 200, video: 300, audio: 200, pdf: 100, text: 5 }
+const QUICK_SKIP = 500 * 1024 // 이보다 작은 사진은 바로 원본을 엽니다.
 const TEXT_SHOWN = 300_000 // 글자 파일에서 보여줄 바이트
 const SORTS: [Settings['sort'], string, string][] = [
   ['date', '최신순', '오래된순'],
@@ -932,15 +933,18 @@ export function showDrive(
     if (type === 'note') return body.replaceChildren(h('pre', {}, item.note))
     const say = (text: string) => body.replaceChildren(h('p', {}, `${formatSize(item.size)}. ${text}`))
     const needsNetwork = () => say('인터넷에 연결하면 열 수 있습니다.')
-    if (offline && type !== 'image') return needsNetwork()
+    if (offline && type !== 'image' && type !== 'video') return needsNetwork()
     if (!type) return say('이 형식은 앱에서 열 수 없습니다. 다운로드해서 열어 주세요.')
-    if (item.size > PREVIEW_LIMITS[type] * 1024 * 1024) return say('커서 미리볼 수 없습니다. 다운로드해서 열어 주세요.')
+    const tooBig = item.size > PREVIEW_LIMITS[type] * 1024 * 1024
+    const sayTooBig = () => say('커서 미리볼 수 없습니다. 다운로드해서 열어 주세요.')
+    if (tooBig && type !== 'image' && type !== 'video') return sayTooBig()
 
+    let report = (text: string) => void (body.textContent = text)
     const load = () => {
-      body.replaceChildren('불러오는 중…')
+      report('불러오는 중…')
       return content(item, {
         signal: abort.signal,
-        onProgress: (d, t) => (body.textContent = `불러오는 중… ${Math.round((d / (t || 1)) * 100)}%`),
+        onProgress: (d, t) => report(`불러오는 중… ${Math.round((d / (t || 1)) * 100)}%`),
       })
     }
     const failed = () => say('이 기기에서 열 수 없는 형식이거나 손상된 파일입니다. 다운로드해서 다른 앱으로 열어 주세요.')
@@ -987,7 +991,39 @@ export function showDrive(
       show(retried).catch((e) => {
         if (!abort.signal.aborted) body.textContent = explain(e)
       })
-    run()
+    /** 사진·영상은 작은 화질을 먼저 보여 주고, 원본은 원할 때 받습니다. */
+    async function quick() {
+      if (type === 'image') {
+        const saved = isDemo ? undefined : await loadPhoto(item.id)
+        if (saved || item.size <= QUICK_SKIP) return run()
+      }
+      body.replaceChildren('불러오는 중…')
+      const small =
+        (offline ? null : await drive.thumbnail(item, true).catch(() => null)) ??
+        (isDemo ? undefined : await loadThumb(item.id))
+      if (abort.signal.aborted) return
+      if (!small) return offline ? needsNetwork() : tooBig ? sayTooBig() : run()
+      url = URL.createObjectURL(small)
+      const size = formatSize(item.size)
+      const full = h(
+        'button',
+        {
+          className: 'full',
+          disabled: offline || tooBig,
+          onclick: () => {
+            full.disabled = true
+            report = (text) => void (full.textContent = text)
+            run()
+          },
+        },
+        tooBig ? `원본(${size})은 다운로드해서 열어 주세요`
+        : type === 'video' ? `▶ 영상 재생 (${size})`
+        : `원본 보기 (${size})`,
+      )
+      body.replaceChildren(h('img', { className: 'low', src: url, alt: item.name }), full)
+    }
+    if (type === 'image' || type === 'video') quick()
+    else run()
   }
 
   async function logOut() {

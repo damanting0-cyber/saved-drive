@@ -289,3 +289,6 @@ dialog:modal { top: var(--vv-top, 0px); bottom: var(--kb, 0px); max-height: calc
 body:has(.actions:not([hidden])) .toast { translate: -50% calc(-1 * var(--kb, 0px)); }
 .keyboard .login { padding-bottom: calc(var(--kb) + 24px); }
 .keyboard dialog.sheet { padding-bottom: 16px; }
+
+.preview img.low { width: 100%; height: auto; max-height: 55vh; object-fit: contain; }
+.preview .full { margin-top: 10px; }

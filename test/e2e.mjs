@@ -153,6 +153,16 @@ try {
   await page.getByRole('button', { name: '닫기' }).click()
   await page.locator('dialog.preview').waitFor({ state: 'detached' })
 
+  // 큰 사진은 작은 화질 먼저, 원본은 버튼으로
+  const tiny = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+  await page.locator('input[type=file]').setInputFiles({ name: '큰사진.png', mimeType: 'image/png', buffer: Buffer.concat([tiny, Buffer.alloc(700_000)]) })
+  await page.locator('.files .name', { hasText: '큰사진.png' }).click()
+  await page.locator('dialog.preview img.low').waitFor()
+  await page.getByRole('button', { name: /원본 보기/ }).click()
+  await page.locator('dialog.preview img:not(.low)').waitFor()
+  await page.getByRole('button', { name: '닫기' }).click()
+  await page.locator('dialog.preview').waitFor({ state: 'detached' })
+
   const downloading = page.waitForEvent('download')
   await page.evaluate(() => delete window.showSaveFilePicker)
   await page.getByLabel('플레이리스트_드라이브.mp3 선택').check()
