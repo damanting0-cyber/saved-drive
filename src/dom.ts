@@ -1,4 +1,6 @@
 // 작은 DOM 도우미. 사용자 데이터는 항상 텍스트 노드로만 넣습니다(innerHTML 사용 안 함).
+import { leave, openDialog } from './ui.ts'
+
 type Child = Node | string | null | false | undefined
 
 export function h<K extends keyof HTMLElementTagNameMap>(
@@ -32,17 +34,17 @@ export function ask(opts: { title: string; message?: string; value?: string; ok:
       h(
         'div',
         { className: 'row end' },
-        h('button', { type: 'button', onclick: () => dialog.close() }, '취소'),
+        h('button', { type: 'button', onclick: () => close() }, '취소'),
         h('button', { className: opts.danger ? 'danger' : 'primary', value: 'ok' }, opts.ok),
       ),
     )
     dialog.append(form)
-    dialog.addEventListener('close', () => {
-      resolve(dialog.returnValue === 'ok' ? (input?.value ?? '') : null)
-      dialog.remove()
-    })
-    document.body.append(dialog)
-    dialog.showModal()
+    dialog.addEventListener('close', () => resolve(dialog.returnValue === 'ok' ? (input?.value ?? '') : null))
+    const close = openDialog(dialog)
+    form.onsubmit = (e) => {
+      e.preventDefault()
+      close('ok')
+    }
     input?.select()
   })
 }
@@ -51,5 +53,5 @@ export function toast(message: string) {
   const el = h('div', { className: 'toast', role: 'status' }, message)
   document.querySelector('.toast')?.remove()
   document.body.append(el)
-  setTimeout(() => el.remove(), 5000)
+  setTimeout(() => leave(el, () => el.remove()), 5000)
 }

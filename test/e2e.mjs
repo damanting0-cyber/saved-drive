@@ -57,6 +57,24 @@ try {
   await page.getByText('1개를 삭제했습니다.').waitFor()
   assert.equal(await page.getByLabel('백업_노트북.zip 선택').count(), 0)
 
+  // 정렬은 사이트 안의 팝업으로
+  await page.getByRole('button', { name: '최신순' }).click()
+  await page.getByRole('menuitemradio', { name: '이름순' }).click()
+  await page.getByRole('button', { name: '이름순' }).waitFor()
+  assert.equal(await page.locator('select').count(), 0)
+  await page.locator('.menu').waitFor({ state: 'detached' })
+
+  // 설정: 바둑판, 어두운 테마, 새로고침해도 유지
+  await page.getByRole('button', { name: '설정' }).click()
+  await page.getByRole('radio', { name: '바둑판' }).click()
+  await page.getByRole('radio', { name: '어둡게' }).click()
+  await page.waitForTimeout(600)
+  if (shots) await page.screenshot({ path: `${shots}/settings.png` })
+  await page.keyboard.press('Escape')
+  await page.locator('dialog').waitFor({ state: 'detached' })
+  assert.equal(await page.locator('.files.grid').count(), 1)
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('saved-drive-settings')).theme), 'dark')
+
   const downloading = page.waitForEvent('download')
   await page.evaluate(() => delete window.showSaveFilePicker)
   await page.getByLabel('플레이리스트_드라이브.mp3 선택').check()
@@ -66,9 +84,15 @@ try {
   if (shots) {
     await page.waitForTimeout(3000)
     await page.screenshot({ path: `${shots}/drive.png` })
-    await page.getByRole('button', { name: '바둑판으로 보기' }).click()
     await page.setViewportSize({ width: 390, height: 800 })
+    await page.waitForTimeout(800)
     await page.screenshot({ path: `${shots}/mobile.png` })
+    await page.getByRole('button', { name: '설정' }).click()
+    await page.getByRole('radio', { name: '밝게' }).click()
+    await page.waitForTimeout(700)
+    await page.screenshot({ path: `${shots}/mobile-settings.png` })
+    await page.getByRole('button', { name: '완료' }).click()
+    await page.locator('dialog').waitFor({ state: 'detached' })
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, '모바일 가로 넘침')
   }
   assert.deepEqual(errors, [])

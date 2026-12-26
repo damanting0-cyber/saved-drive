@@ -1,4 +1,5 @@
 import { h } from './dom.ts'
+import { leave } from './ui.ts'
 import { formatSize, type TransferOptions } from './drive.ts'
 
 /** 업로드·다운로드를 순서대로 처리하고 진행률을 보여줍니다. */
@@ -19,13 +20,15 @@ export function createTransfers() {
     const button = h('button', { className: 'link', onclick: () => abort.abort() }, '취소')
     const row = h('li', {}, h('span', { className: 'name' }, label), button, bar, status)
     list.append(row)
+    panel.classList.remove('closing')
     panel.hidden = false
     active++
 
-    const remove = () => {
-      row.remove()
-      panel.hidden = !list.childElementCount
-    }
+    const remove = () =>
+      leave(row, () => {
+        row.remove()
+        panel.hidden = !list.childElementCount
+      })
 
     queue = queue.then(async () => {
       try {

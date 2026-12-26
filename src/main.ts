@@ -2,10 +2,13 @@ import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css'
 import './style.css'
 import type { Drive } from './drive.ts'
 import { loadSnapshot, offlineDrive } from './offline.ts'
+import { applySettings, loadSettings } from './settings.ts'
 import { showDrive } from './view.ts'
 
 const root = document.querySelector<HTMLElement>('#app')!
 let opened = false
+
+applySettings(loadSettings())
 
 function open(drive: Drive, isDemo = false) {
   if (opened) return

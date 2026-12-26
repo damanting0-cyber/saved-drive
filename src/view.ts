@@ -19,7 +19,9 @@ import {
   saveThumb,
 } from './offline.ts'
 import { chooseTarget, toBlob } from './save.ts'
+import { applySettings, loadSettings, type Settings } from './settings.ts'
 import { createTransfers } from './transfers.ts'
+import { openDialog, popupMenu, segmented, toggle } from './ui.ts'
 
 const KINDS: Record<Kind, { label: string; badge: string }> = {
   image: { label: '사진', badge: '사진' },
@@ -30,6 +32,24 @@ const KINDS: Record<Kind, { label: string; badge: string }> = {
 }
 const PAGE = 200
 const PREVIEW_LIMIT = 200 * 1024 * 1024
+const SORTS: [Settings['sort'], string, string][] = [
+  ['date', '최신순', '오래된순'],
+  ['name', '이름순', '이름 거꾸로'],
+  ['size', '큰 파일순', '작은 파일순'],
+]
+const GEAR = 'M19.4 13a7.8 7.8 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-1.7-1L15 3.5h-4l-.4 2.5a7.6 7.6 0 0 0-1.7 1l-2.4-1-2 3.4 2 1.6a7.8 7.8 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 0 0 1.7 1l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 1.7-1l2.4 1 2-3.4zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z'
+
+function icon(path: string): SVGSVGElement {
+  const NS = 'http://www.w3.org/2000/svg'
+  const svg = document.createElementNS(NS, 'svg')
+  svg.setAttribute('viewBox', '1 0 24 24')
+  svg.setAttribute('aria-hidden', 'true')
+  const shape = document.createElementNS(NS, 'path')
+  shape.setAttribute('d', path)
+  shape.setAttribute('fill-rule', 'evenodd')
+  svg.append(shape)
+  return svg
+}
 
 export function showDrive(root: HTMLElement, drive: Drive, isDemo: boolean) {
   const items = new Map<number, DriveItem>()
@@ -41,8 +61,9 @@ export function showDrive(root: HTMLElement, drive: Drive, isDemo: boolean) {
   let folder = ''
   let query = ''
   let kind: Kind | null = null
-  let sort: 'date' | 'name' | 'size' = 'date'
-  let grid = false
+  const settings = loadSettings()
+  // 폴더 이동·보기 전환처럼 내용이 바뀌는 순간에만 목록을 움직입니다.
+  let entering = true
   let limit = PAGE
   let loading = new AbortController()
   let busy = false
@@ -78,7 +99,7 @@ export function showDrive(root: HTMLElement, drive: Drive, isDemo: boolean) {
         if (!isDemo && !offline) saveThumb(job.item.id, blob)
         const url = thumbs.get(job.item.id) ?? URL.createObjectURL(blob)
         thumbs.set(job.item.id, url)
-        job.el.replaceChildren(h('img', { src: url, alt: '' }))
+        job.el.replaceChildren(h('img', { src: url, alt: '', className: 'fresh' }))
       } catch {
         // 미리보기가 없으면 종류 표시를 그대로 둡니다.
       }
@@ -106,18 +127,79 @@ export function showDrive(root: HTMLElement, drive: Drive, isDemo: boolean) {
   const more = h('button', { className: 'more', hidden: true, onclick: () => ((limit += PAGE), render()) }, '더 보기')
   const status = h('p', { className: 'status', role: 'status' })
   const drop = h('div', { className: 'drop', hidden: true })
-  const sortSelect = h(
-    'select',
-    { 'aria-label': '정렬', onchange: () => ((sort = sortSelect.value as typeof sort), render()) },
-    h('option', { value: 'date' }, '최신순'),
-    h('option', { value: 'name' }, '이름순'),
-    h('option', { value: 'size' }, '큰 파일순'),
-  )
-  const viewButton = h('button', { onclick: () => ((grid = !grid), render()) })
+  const sortLabel = () => SORTS.find(([key]) => key === settings.sort)![settings.reverse ? 2 : 1]
+  const sortButton = h('button', {
+    className: 'sort',
+    'aria-haspopup': 'menu',
+    'aria-expanded': 'false',
+    onclick: () =>
+      popupMenu(
+        sortButton,
+        '정렬',
+        SORTS.flatMap(([key, forward, back]): [string, string][] => [
+          [`${key}:`, forward],
+          [`${key}:r`, back],
+        ]),
+        `${settings.sort}:${settings.reverse ? 'r' : ''}`,
+        (value) => {
+          const [key, reverse] = value.split(':')
+          change({ sort: key as Settings['sort'], reverse: reverse === 'r' })
+        },
+      ),
+  })
+
+  function change(patch: Partial<Settings>) {
+    Object.assign(settings, patch)
+    applySettings(settings)
+    entering = true
+    render()
+  }
+
+  function openSettings() {
+    let close = () => {}
+    const dialog = h(
+      'dialog',
+      { className: 'sheet', 'aria-label': '설정' },
+      h('div', { className: 'sheet-head' }, h('h2', {}, '설정'), h('button', { className: 'link', onclick: () => close() }, '완료')),
+      h(
+        'section',
+        {},
+        segmented('보기', [['list', '목록'], ['grid', '바둑판']], settings.view, (view) => change({ view })),
+        segmented('바둑판 크기', [['small', '작게'], ['medium', '보통'], ['large', '크게']], settings.tile, (tile) => change({ tile })),
+        segmented('정렬', SORTS.map(([key, label]): [Settings['sort'], string] => [key, label]), settings.sort, (sort) => change({ sort })),
+        toggle('정렬 순서 뒤집기', settings.reverse, (reverse) => change({ reverse })),
+        toggle('파일 크기·날짜 표시', settings.info, (info) => change({ info })),
+      ),
+      h(
+        'section',
+        {},
+        segmented('화면 테마', [['auto', '자동'], ['light', '밝게'], ['dark', '어둡게']], settings.theme, (theme) => change({ theme })),
+        toggle('애니메이션', settings.motion, (motion) => change({ motion })),
+        toggle('블러 효과', settings.blur, (blur) => change({ blur })),
+      ),
+      h(
+        'section',
+        {},
+        h('p', { className: 'account-name' }, drive.account.name),
+        h(
+          'div',
+          { className: 'row' },
+          h(
+            'button',
+            { onclick: () => (offline ? location.reload() : (close(), refresh())) },
+            offline ? '다시 연결' : '새로고침',
+          ),
+          h('button', { className: 'danger', disabled: offline, onclick: () => (close(), logOut()) }, isDemo ? '체험 끝내기' : '로그아웃'),
+        ),
+      ),
+    )
+    close = openDialog(dialog)
+  }
 
   search.oninput = () => {
     query = search.value.trim().toLowerCase()
     limit = PAGE
+    entering = true
     render()
   }
   picker.onchange = () => {
@@ -135,17 +217,7 @@ export function showDrive(root: HTMLElement, drive: Drive, isDemo: boolean) {
         h('strong', { className: 'brand' }, '저장함'),
         search,
         h('button', { className: 'primary', disabled: offline, onclick: () => picker.click() }, '업로드'),
-        h(
-          'details',
-          { className: 'account' },
-          h('summary', {}, drive.account.name),
-          h(
-            'div',
-            {},
-            h('button', { onclick: () => (offline ? location.reload() : refresh()) }, offline ? '다시 연결' : '새로고침'),
-            h('button', { disabled: offline, onclick: logOut }, isDemo ? '체험 끝내기' : '로그아웃'),
-          ),
-        ),
+        h('button', { className: 'gear', 'aria-label': '설정', title: '설정', onclick: openSettings }, icon(GEAR)),
       ),
       isDemo
         ? h('p', { className: 'notice' }, '체험 모드입니다. 여기서 바꾼 내용은 텔레그램에 저장되지 않습니다.')
@@ -166,8 +238,7 @@ export function showDrive(root: HTMLElement, drive: Drive, isDemo: boolean) {
           { className: 'toolbar' },
           crumbs,
           h('button', { disabled: offline, onclick: newFolder }, '새 폴더'),
-          sortSelect,
-          viewButton,
+          sortButton,
         ),
         actions,
         status,
@@ -188,8 +259,13 @@ export function showDrive(root: HTMLElement, drive: Drive, isDemo: boolean) {
       if (kind && i.kind !== kind) return false
       return !query || `${i.name}\n${i.note}`.toLowerCase().includes(query)
     })
-    out.sort((a, b) =>
-      sort === 'name' ? a.name.localeCompare(b.name, 'ko', { numeric: true }) : sort === 'size' ? b.size - a.size : b.date - a.date,
+    const sign = settings.reverse ? -1 : 1
+    out.sort(
+      (a, b) =>
+        sign *
+        (settings.sort === 'name' ? a.name.localeCompare(b.name, 'ko', { numeric: true })
+        : settings.sort === 'size' ? b.size - a.size
+        : b.date - a.date),
     )
     return out
   }
@@ -219,6 +295,7 @@ export function showDrive(root: HTMLElement, drive: Drive, isDemo: boolean) {
             onclick: () => {
               kind = kind === k ? null : k
               limit = PAGE
+              entering = true
               render()
             },
           },
@@ -237,6 +314,7 @@ export function showDrive(root: HTMLElement, drive: Drive, isDemo: boolean) {
       folder = path
       selected.clear()
       limit = PAGE
+      entering = true
       render()
     }
     crumbs.replaceChildren(h('button', { className: 'link', onclick: go('') }, '전체'))
@@ -297,7 +375,7 @@ export function showDrive(root: HTMLElement, drive: Drive, isDemo: boolean) {
       { className: 'folder' },
       h(
         'button',
-        { className: 'open', onclick: () => ((folder = path), (limit = PAGE), selected.clear(), render()) },
+        { className: 'open', onclick: () => ((folder = path), (limit = PAGE), (entering = true), selected.clear(), render()) },
         h('span', { className: 'thumb' }),
         h('span', { className: 'name', title: name }, name),
         h('small', {}, inside.length ? `${inside.length}개, ${formatSize(inside.reduce((s, i) => s + i.size, 0))}` : '비어 있음'),
@@ -330,12 +408,17 @@ export function showDrive(root: HTMLElement, drive: Drive, isDemo: boolean) {
     renderShelf()
     renderCrumbs()
     renderActions()
-    viewButton.textContent = grid ? '목록으로 보기' : '바둑판으로 보기'
-    list.classList.toggle('grid', grid)
+    sortButton.textContent = sortLabel()
+    list.classList.toggle('grid', settings.view === 'grid')
     const folders = query || kind ? [] : childFolders(allFolders(), folder)
     const files = visible()
     list.replaceChildren(...folders.map(folderRow), ...files.slice(0, limit).map(row))
     more.hidden = files.length <= limit
+    list.classList.toggle('enter', entering && !!list.childElementCount)
+    if (list.childElementCount) {
+      ;[...list.children].slice(0, 16).forEach((li, i) => (li as HTMLElement).style.setProperty('--i', String(i)))
+      entering = false
+    }
     if (!busy) {
       status.textContent =
         folders.length || files.length ? ''
@@ -549,17 +632,15 @@ export function showDrive(root: HTMLElement, drive: Drive, isDemo: boolean) {
       h(
         'div',
         { className: 'row end' },
-        h('button', { onclick: () => dialog.close() }, '닫기'),
+        h('button', { onclick: () => close() }, '닫기'),
         h('button', { className: 'primary', disabled: offline, onclick: () => download([item]) }, '다운로드'),
       ),
     )
     dialog.onclose = () => {
       abort.abort()
       if (url) URL.revokeObjectURL(url)
-      dialog.remove()
     }
-    document.body.append(dialog)
-    dialog.showModal()
+    const close = openDialog(dialog)
 
     if (item.kind === 'note') return body.replaceChildren(h('pre', {}, item.note))
     const needsNetwork = () =>
