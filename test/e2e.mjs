@@ -122,6 +122,17 @@ try {
   await page.locator('.files .name', { hasText: '계약서_초안.docx' }).waitFor()
   await page.locator('.crumbs').getByRole('button', { name: '전체' }).click()
 
+  // 새 폴더 만들기: 파일 개수는 그대로, 지우면 사라짐
+  const total = await page.locator('.total span').innerText()
+  await page.getByRole('button', { name: '새 폴더' }).click()
+  await page.locator('dialog.ask input').fill('빈폴더')
+  await page.getByRole('button', { name: '만들기' }).click()
+  await page.getByLabel('빈폴더 폴더 선택').check()
+  assert.equal(await page.locator('.total span').innerText(), total)
+  await act(page, '삭제')
+  await page.locator('dialog.ask').getByRole('button', { name: '삭제' }).click()
+  await page.getByLabel('빈폴더 폴더 선택').waitFor({ state: 'detached' })
+
   const downloading = page.waitForEvent('download')
   await page.evaluate(() => delete window.showSaveFilePicker)
   await page.getByLabel('플레이리스트_드라이브.mp3 선택').check()

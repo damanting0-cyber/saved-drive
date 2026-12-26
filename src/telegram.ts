@@ -82,6 +82,11 @@ class TelegramDrive implements Drive {
     let item: DriveItem
     if (!media || media.type === 'webpage') {
       if (!msg.text) return null
+      // 폴더 태그만 있는 글은 폴더 자체를 뜻합니다.
+      if (meta.folder && !meta.note && !meta.name) {
+        this.messages.set(msg.id, msg)
+        return { ...base, kind: 'note', name: meta.folder, size: 0, mime: 'text/plain', marker: true }
+      }
       const title = meta.name || meta.note.split('\n')[0].slice(0, 80) || '메모'
       item = { ...base, kind: 'note', name: title, size: new Blob([msg.text]).size, mime: 'text/plain' }
     } else if (media.type === 'photo') {
@@ -155,6 +160,12 @@ class TelegramDrive implements Drive {
       const bytes = await this.client.downloadAsBuffer(thumb)
       return new Blob([bytes as BlobPart], { type: 'image/jpeg' })
     })
+  }
+
+  async createFolder(path: string): Promise<DriveItem> {
+    const item = this.toItem(await this.client.sendText('me', formatCaption('', path, '')))
+    if (!item) throw new Error('폴더를 만들지 못했습니다.')
+    return item
   }
 
   async upload(file: File, folder: string, { onProgress, signal }: TransferOptions): Promise<DriveItem> {

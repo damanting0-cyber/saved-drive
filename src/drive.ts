@@ -14,6 +14,7 @@ export interface DriveItem {
   mime: string
   forwarded: boolean // 전달받은 메시지는 수정 대신 복사본을 만듭니다
   editable: boolean // 스티커·원형 영상은 캡션을 달 수 없음
+  marker?: boolean // 빈 폴더를 다른 기기에도 보이게 하는 '📁 경로' 메시지. 파일이 아닙니다.
 }
 
 export interface Account {
@@ -31,6 +32,7 @@ export interface Drive {
   /** newerThan을 주면 그 메시지보다 새로운 것만 불러옵니다. */
   list(onBatch: (items: DriveItem[]) => void, signal: AbortSignal, newerThan?: number): Promise<void>
   thumbnail(item: DriveItem): Promise<Blob | null>
+  createFolder(path: string): Promise<DriveItem>
   upload(file: File, folder: string, opts: TransferOptions): Promise<DriveItem>
   download(item: DriveItem, sink: (chunk: Uint8Array) => Promise<void>, opts: TransferOptions): Promise<void>
   update(item: DriveItem, changes: { folder?: string; name?: string }): Promise<DriveItem>

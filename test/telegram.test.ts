@@ -14,7 +14,11 @@ async function setup(message: Record<string, unknown>) {
       yield msg
     },
     editMessage: async (p: { text: { text: string } }) => (calls.push(['editMessage', p]), reply('editMessage', p.text.text)),
-    sendText: async (_: string, c: { text: string }) => (calls.push(['sendText', c.text]), reply('sendText', c.text)),
+    sendText: async (_: string, c: string | { text: string }) => {
+      const text = typeof c === 'string' ? c : c.text
+      calls.push(['sendText', text])
+      return reply('sendText', text)
+    },
     sendCopy: async (p: { caption: { text: string } }) => (calls.push(['sendCopy', p.caption.text]), reply('sendCopy', p.caption.text)),
     deleteMessagesById: async (_: string, ids: number[]) => void calls.push(['delete', ids]),
   }
@@ -81,4 +85,16 @@ test('메모를 내려받을 때 폴더 태그는 빼고 저장한다', async ()
   let text = ''
   await drive.download(item, async (c) => void (text += new TextDecoder().decode(c)), { onProgress() {}, signal: new AbortController().signal })
   assert.equal(text, '본문')
+})
+
+test('폴더 태그만 있는 글은 폴더 표시로 읽는다', async () => {
+  const { item } = await setup({ text: '📁 업무/계약' })
+  assert.deepEqual([item.marker, item.folder], [true, '업무/계약'])
+})
+
+test('새 폴더는 텔레그램에 남긴다', async () => {
+  const { drive, calls } = await setup({ text: '메모' })
+  const marker = await drive.createFolder('여행')
+  assert.deepEqual(calls, [['sendText', '📁 여행']])
+  assert.equal(marker.marker, true)
 })

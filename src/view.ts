@@ -84,15 +84,8 @@ export function showDrive(
   const selectedFolders = new Set<string>() // 전체 경로
   const clearSelection = () => (selected.clear(), selectedFolders.clear())
   const thumbs = new Map<number, string>()
-  // 빈 폴더는 파일이 생기기 전까지 이 브라우저에만 남습니다.
+  // 예전 버전이 이 브라우저에만 저장한 빈 폴더. 처음 불러온 뒤 텔레그램으로 옮깁니다.
   const DRAFTS = 'saved-drive-folders'
-  let drafts: string[] = []
-  try {
-    const saved = isDemo ? [] : JSON.parse(localStorage.getItem(DRAFTS) ?? '[]')
-    if (Array.isArray(saved)) drafts = saved.filter((d) => typeof d === 'string')
-  } catch {
-    // 깨진 값은 버립니다.
-  }
   let folder = startFolder
   let query = ''
   let kind: Kind | null = null
@@ -109,14 +102,12 @@ export function showDrive(
   let loaded = false
   let saveTimer = 0
   let syncedAt = 0
+  let fullSyncedAt = 0
 
   const transfers = createTransfers()
 
-  const saveDrafts = () => {
-    drafts = [...new Set(drafts)]
-    if (!isDemo) localStorage.setItem(DRAFTS, JSON.stringify(drafts))
-  }
-  const allFolders = () => [...new Set([...drafts, ...[...items.values()].map((i) => i.folder)])]
+  const files = () => [...items.values()].filter((i) => !i.marker)
+  const allFolders = () => [...new Set([...items.values()].map((i) => i.folder))]
 
   function persist() {
     if (isDemo || offline || !loaded || busy) return
@@ -298,7 +289,7 @@ export function showDrive(
   // ── 그리기 ──
   function visible(): DriveItem[] {
     const searching = !!query || !!kind
-    const out = [...items.values()].filter((i) => {
+    const out = files().filter((i) => {
       if (searching ? !inFolder(i.folder, folder) : i.folder !== folder) return false
       if (kind && i.kind !== kind) return false
       return !query || `${i.name}\n${i.note}`.toLowerCase().includes(query)
@@ -317,7 +308,7 @@ export function showDrive(
   function renderShelf() {
     const totals = new Map<Kind, { count: number; size: number }>()
     let size = 0
-    for (const i of items.values()) {
+    for (const i of files()) {
       const t = totals.get(i.kind) ?? { count: 0, size: 0 }
       totals.set(i.kind, { count: t.count + 1, size: t.size + i.size })
       size += i.size
@@ -351,7 +342,7 @@ export function showDrive(
       )
     }
     shelf.replaceChildren(
-      h('p', { className: 'total' }, h('b', {}, formatSize(size)), h('span', {}, `파일 ${items.size}개 보관 중`)),
+      h('p', { className: 'total' }, h('b', {}, formatSize(size)), h('span', {}, `파일 ${files().length}개 보관 중`)),
       bar,
       legend,
     )
@@ -434,7 +425,7 @@ export function showDrive(
 
   function folderRow(name: string): HTMLElement {
     const path = folder ? `${folder}/${name}` : name
-    const inside = [...items.values()].filter((i) => inFolder(i.folder, path))
+    const inside = files().filter((i) => inFolder(i.folder, path))
     const check = h('input', {
       type: 'checkbox',
       checked: selectedFolders.has(path),
@@ -512,15 +503,15 @@ export function showDrive(
   }
 
   /** 고른 파일과, 고른 폴더 안의 모든 파일 */
-  const withContents = (files: DriveItem[], folders: string[]) => [
-    ...files,
-    ...[...items.values()].filter((i) => folders.some((f) => inFolder(i.folder, f))),
+  const withContents = (chosen: DriveItem[], folders: string[]) => [
+    ...chosen,
+    ...files().filter((i) => folders.some((f) => inFolder(i.folder, f))),
   ]
 
   function render() {
     observer.disconnect()
     // 보고 있던 종류의 파일이 모두 없어지면 필터를 풉니다.
-    if (kind && !busy && ![...items.values()].some((i) => i.kind === kind)) kind = null
+    if (kind && !busy && !files().some((i) => i.kind === kind)) kind = null
     onFolder(folder)
     renderShelf()
     renderCrumbs()
@@ -531,9 +522,9 @@ export function showDrive(
     const existing = childPaths()
     for (const path of selectedFolders) if (!existing.includes(path)) selectedFolders.delete(path)
     renderActions()
-    const files = visible()
-    list.replaceChildren(...folders.map(folderRow), ...files.slice(0, limit).map(row))
-    more.hidden = files.length <= limit
+    const shown = visible()
+    list.replaceChildren(...folders.map(folderRow), ...shown.slice(0, limit).map(row))
+    more.hidden = shown.length <= limit
     list.classList.toggle('enter', entering && !!list.childElementCount)
     if (list.childElementCount) {
       ;[...list.children].slice(0, 16).forEach((li, i) => (li as HTMLElement).style.setProperty('--i', String(i)))
@@ -541,7 +532,7 @@ export function showDrive(
     }
     if (!busy) {
       status.textContent =
-        folders.length || files.length ? ''
+        folders.length || shown.length ? ''
         : query || kind ? '조건에 맞는 파일이 없습니다.'
         : '비어 있습니다. 파일을 끌어다 놓거나 업로드를 누르세요.'
     }
@@ -566,6 +557,35 @@ export function showDrive(
     }
   }
 
+  /** 다른 기기에서 옮기거나 지운 것까지 조용히 맞춥니다. */
+  async function syncAll() {
+    if (isDemo || offline || busy || !loaded || document.visibilityState !== 'visible') return
+    if (!navigator.onLine || Date.now() - fullSyncedAt < 60_000) return syncNew()
+    fullSyncedAt = syncedAt = Date.now()
+    const { signal } = loading
+    const before = new Set(items.keys())
+    const fresh = new Map<number, DriveItem>()
+    try {
+      await drive.list((batch) => batch.forEach((i) => fresh.set(i.id, i)), signal)
+    } catch {
+      return
+    }
+    if (signal.aborted || busy) return
+    let changed = false
+    for (const [id, item] of fresh) {
+      if (JSON.stringify(items.get(id)) === JSON.stringify(item)) continue
+      items.set(id, item)
+      changed = true
+    }
+    for (const id of before) {
+      if (fresh.has(id)) continue
+      items.delete(id)
+      selected.delete(id)
+      changed = true
+    }
+    if (changed) render()
+  }
+
   async function refresh() {
     if (changing) return
     loading.abort()
@@ -586,10 +606,11 @@ export function showDrive(
       }, current.signal)
       if (current.signal.aborted) return
       for (const id of before) if (!seen.has(id)) items.delete(id)
-      syncedAt = Date.now()
+      syncedAt = fullSyncedAt = Date.now()
       busy = false
       loaded = true
       render()
+      migrateDrafts()
     } catch (e) {
       if (current.signal.aborted) return
       busy = false
@@ -691,11 +712,40 @@ export function showDrive(
 
   async function newFolder() {
     const name = await ask({ title: '새 폴더', input: 'text', ok: '만들기' })
-    const path = cleanFolder(name ?? '')
-    if (!path) return
-    drafts.push(folder ? `${folder}/${path}` : path)
-    saveDrafts()
-    render()
+    const relative = cleanFolder(name ?? '')
+    if (!relative) return
+    const path = folder ? `${folder}/${relative}` : relative
+    if (allFolders().some((f) => inFolder(f, path))) return toast('이미 있는 폴더입니다.')
+    try {
+      const marker = await drive.createFolder(path)
+      items.set(marker.id, marker)
+      render()
+    } catch (e) {
+      toast(`폴더를 만들지 못했습니다. ${explain(e)}`)
+    }
+  }
+
+  async function migrateDrafts() {
+    if (isDemo || offline) return
+    let drafts: unknown
+    try {
+      drafts = JSON.parse(localStorage.getItem(DRAFTS) ?? '[]')
+    } catch {
+      drafts = []
+    }
+    if (!Array.isArray(drafts) || !drafts.length) return
+    try {
+      for (const draft of drafts) {
+        const path = cleanFolder(String(draft))
+        if (!path || allFolders().some((f) => inFolder(f, path))) continue
+        const marker = await drive.createFolder(path)
+        items.set(marker.id, marker)
+      }
+      localStorage.removeItem(DRAFTS)
+      render()
+    } catch {
+      // 다음에 열 때 다시 옮깁니다.
+    }
   }
 
   async function move(chosen: DriveItem[], folders: string[]) {
@@ -737,7 +787,12 @@ export function showDrive(
       const found = moves.find(([from]) => inFolder(p, from))
       return found ? cleanFolder(found[1] + p.slice(found[0].length)) : p
     }
-    const inside = [...items.values()].filter((i) => moves.some(([from]) => inFolder(i.folder, from)))
+    const parent = (p: string) => p.split('/').slice(0, -1).join('/')
+    // 없애는 폴더(상위로 합치는 것)의 표시 메시지는 옮기지 않고 지웁니다.
+    const doomed = [...items.values()].filter(
+      (i) => i.marker && moves.some(([from, dest]) => i.folder === from && dest === parent(from)),
+    )
+    const inside = [...items.values()].filter((i) => !doomed.includes(i) && moves.some(([from]) => inFolder(i.folder, from)))
     const stuck = inside.filter((i) => !i.editable)
     if (stuck.length) {
       toast(`스티커·원형 영상 ${stuck.length}개는 옮길 수 없어 폴더를 바꾸지 않았습니다.`)
@@ -745,11 +800,15 @@ export function showDrive(
     }
     const moving = new Set(files.map((i) => i.id))
     if (!(await apply([...inside, ...files], (i) => ({ folder: moving.has(i.id) ? to : swap(i.folder) })))) return false
-    // 없앤 폴더(상위로 합친 것)는 남기지 않고, 옮긴 폴더는 비어 있어도 남깁니다.
-    const parent = (p: string) => p.split('/').slice(0, -1).join('/')
-    drafts = drafts.filter((d) => !moves.some(([from, dest]) => d === from && dest === parent(from))).map(swap).filter(Boolean)
-    drafts.push(...moves.filter(([from, dest]) => dest && dest !== parent(from)).map(([, dest]) => dest))
-    saveDrafts()
+    if (doomed.length) {
+      try {
+        await drive.remove(doomed)
+        for (const i of doomed) items.delete(i.id)
+      } catch (e) {
+        toast(`폴더를 지우지 못했습니다. ${explain(e)}`)
+        return false
+      }
+    }
     clearSelection()
     render()
     return true
@@ -769,7 +828,7 @@ export function showDrive(
 
   async function removeFolder() {
     const from = folder
-    const count = [...items.values()].filter((i) => inFolder(i.folder, from)).length
+    const count = files().filter((i) => inFolder(i.folder, from)).length
     const ok = await ask({
       title: '폴더 삭제',
       message: count ? `안에 있는 파일 ${count}개는 지우지 않고 상위 폴더로 옮깁니다.` : '빈 폴더를 삭제합니다.',
@@ -799,6 +858,8 @@ export function showDrive(
     const here = folder
     if (folders.length && !(await relocate(folders.map((f): [string, string] => [f, here])))) return
     if (!chosen.length) return toast(`폴더 ${folders.length}개를 삭제했습니다.`)
+    loading.abort() // 지우는 중에 뒤에서 받던 목록이 되살리지 않게 합니다.
+    loading = new AbortController()
     try {
       await drive.remove(chosen)
       for (const i of chosen) {
@@ -942,8 +1003,8 @@ export function showDrive(
     if (offline) location.reload()
     else if (!isDemo) refresh()
   })
-  document.addEventListener('visibilitychange', syncNew)
-  window.setInterval(syncNew, 60_000)
+  document.addEventListener('visibilitychange', syncAll)
+  window.setInterval(() => (Date.now() - fullSyncedAt > 5 * 60_000 ? syncAll() : syncNew()), 60_000)
 
   // 휴대폰에서는 머리글이 두 줄이라, 선택 막대가 그 아래에 붙도록 높이를 알려 줍니다.
   const header = root.querySelector('header')!

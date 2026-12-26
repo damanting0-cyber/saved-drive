@@ -39,6 +39,12 @@ export function createDemoDrive(): Drive {
       const file = files.get(item.id)
       return file && item.kind === 'image' ? file : null
     },
+    async createFolder(path) {
+      return {
+        id: nextId++, kind: 'note', name: path, folder: path, note: '', size: 0, date: Date.now(),
+        mime: 'text/plain', forwarded: false, editable: true, marker: true,
+      }
+    },
     async upload(file, folder, { onProgress, signal }: TransferOptions) {
       for (let step = 1; step <= 5; step++) {
         await new Promise((r) => setTimeout(r, 60))
