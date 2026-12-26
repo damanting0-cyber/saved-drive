@@ -9,7 +9,15 @@ import {
   type Kind,
 } from './drive.ts'
 import { explain } from './errors.ts'
-import { clearOfflineData, OFFLINE_MESSAGE, saveSnapshot, saveThumb } from './offline.ts'
+import {
+  clearOfflineData,
+  loadPhoto,
+  OFFLINE_MESSAGE,
+  removePhoto,
+  savePhoto,
+  saveSnapshot,
+  saveThumb,
+} from './offline.ts'
 import { chooseTarget, toBlob } from './save.ts'
 import { createTransfers } from './transfers.ts'
 
@@ -146,7 +154,7 @@ export function showDrive(root: HTMLElement, drive: Drive, isDemo: boolean) {
         ? h(
             'p',
             { className: 'notice' },
-            `오프라인입니다. ${new Date(offlineSince).toLocaleString('ko-KR')}에 저장한 목록이며, 파일은 연결해야 열 수 있습니다.`,
+            `오프라인입니다. ${new Date(offlineSince).toLocaleString('ko-KR')}에 저장한 목록이며, 전에 열어 본 사진만 볼 수 있습니다.`,
           )
         : null,
       h(
@@ -506,6 +514,7 @@ export function showDrive(root: HTMLElement, drive: Drive, isDemo: boolean) {
     try {
       await drive.remove(chosen)
       for (const i of chosen) {
+        removePhoto(i.id)
         items.delete(i.id)
         selected.delete(i.id)
       }
@@ -514,6 +523,17 @@ export function showDrive(root: HTMLElement, drive: Drive, isDemo: boolean) {
     } catch (e) {
       toast(`삭제하지 못했습니다. ${explain(e)} 새로고침해 확인해 주세요.`)
     }
+  }
+
+  /** 전에 열어 본 사진은 저장본을 쓰고, 처음이면 받아서 남깁니다. */
+  async function content(item: DriveItem, opts: Parameters<typeof toBlob>[2]): Promise<Blob | null> {
+    const keep = item.kind === 'image' && !isDemo
+    const saved = keep ? await loadPhoto(item.id) : undefined
+    if (saved) return saved
+    if (offline) return null
+    const blob = await toBlob(item, drive, opts)
+    if (keep) await savePhoto(item.id, blob)
+    return blob
   }
 
   function preview(item: DriveItem) {
@@ -542,17 +562,20 @@ export function showDrive(root: HTMLElement, drive: Drive, isDemo: boolean) {
     dialog.showModal()
 
     if (item.kind === 'note') return body.replaceChildren(h('pre', {}, item.note))
-    if (offline) return body.replaceChildren(h('p', {}, `${formatSize(item.size)}. 인터넷에 연결하면 열 수 있습니다.`))
+    const needsNetwork = () =>
+      body.replaceChildren(h('p', {}, `${formatSize(item.size)}. 인터넷에 연결하면 열 수 있습니다.`))
+    if (offline && item.kind !== 'image') return needsNetwork()
     if (item.kind === 'document' || item.size > PREVIEW_LIMIT) {
       return body.replaceChildren(h('p', {}, `${formatSize(item.size)}. 다운로드해서 열어 주세요.`))
     }
     body.replaceChildren('불러오는 중…')
-    toBlob(item, drive, {
+    content(item, {
       signal: abort.signal,
       onProgress: (d, t) => (body.textContent = `불러오는 중… ${Math.round((d / (t || 1)) * 100)}%`),
     }).then(
       (blob) => {
         if (abort.signal.aborted) return
+        if (!blob) return needsNetwork()
         url = URL.createObjectURL(blob)
         const el =
           item.kind === 'image' ? h('img', { src: url, alt: item.name })

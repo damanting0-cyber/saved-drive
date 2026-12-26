@@ -26,15 +26,17 @@ try {
   await page.evaluate(
     () =>
       new Promise((resolve, reject) => {
-        const open = indexedDB.open('saved-drive-cache', 1)
+        const open = indexedDB.open('saved-drive-cache', 2)
         open.onupgradeneeded = () => {
-          open.result.createObjectStore('snapshot')
-          open.result.createObjectStore('thumbs')
+          for (const name of ['snapshot', 'thumbs', 'photos']) open.result.createObjectStore(name)
         }
         open.onsuccess = () => {
-          const tx = open.result.transaction('snapshot', 'readwrite')
+          const tx = open.result.transaction(['snapshot', 'photos'], 'readwrite')
+          const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0))
+          tx.objectStore('photos').put({ blob: new Blob([png], { type: 'image/png' }), usedAt: 1 }, 2)
+          const photo = (id, name) => ({ id, kind: 'image', name, folder: '', note: '', size: 70, date: 0, mime: 'image/png', forwarded: false, editable: true })
           const item = { id: 1, kind: 'note', name: '비행기 안 메모', folder: '', note: '오프라인 본문', size: 10, date: 0, mime: 'text/plain', forwarded: false, editable: true }
-          tx.objectStore('snapshot').put({ account: { name: '나', premium: false }, items: [item], savedAt: Date.now() }, 'latest')
+          tx.objectStore('snapshot').put({ account: { name: '나', premium: false }, items: [item, photo(2, '본 사진.png'), photo(3, '안 본 사진.png')], savedAt: Date.now() }, 'latest')
           tx.oncomplete = () => resolve(open.result.close())
           tx.onerror = () => reject(tx.error)
         }
@@ -47,6 +49,13 @@ try {
   assert.equal(await page.getByRole('button', { name: '업로드' }).isDisabled(), true)
   await page.getByText('비행기 안 메모').click()
   await page.getByText('오프라인 본문').waitFor()
+  await page.getByRole('button', { name: '닫기' }).click()
+
+  await page.locator('.files .name', { hasText: /^본 사진/ }).click()
+  await page.locator('dialog.preview img').waitFor()
+  await page.getByRole('button', { name: '닫기' }).click()
+  await page.locator('.files .name', { hasText: '안 본 사진' }).click()
+  await page.getByText('인터넷에 연결하면 열 수 있습니다').waitFor()
   assert.deepEqual(errors, [])
   console.log('오프라인 확인 통과')
 } finally {
