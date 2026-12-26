@@ -39,6 +39,9 @@ export function createDemoDrive(): Drive {
       const file = files.get(item.id)
       return file && item.kind === 'image' ? file : null
     },
+    async head(item, bytes) {
+      return files.get(item.id)?.slice(0, bytes, item.mime) ?? null
+    },
     async createFolder(path) {
       return {
         id: nextId++, kind: 'note', name: path, folder: path, note: '', size: 0, date: Date.now(),

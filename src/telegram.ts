@@ -10,6 +10,7 @@ import {
   type DriveItem,
   type TransferOptions,
 } from './drive.ts'
+import { videoFrame } from './frame.ts'
 
 const STORAGE = 'saved-drive-session'
 const CAPTION_LIMIT = 1024
@@ -163,6 +164,16 @@ class TelegramDrive implements Drive {
     })
   }
 
+  async head(item: DriveItem, bytes: number): Promise<Blob | null> {
+    return this.withFreshFile(item, async (msg) => {
+      const file = this.fileOf(msg)
+      if (!file) return null
+      const chunks: BlobPart[] = []
+      for await (const chunk of this.client.downloadAsIterable(file, { limit: bytes })) chunks.push(chunk as BlobPart)
+      return new Blob(chunks, { type: mimeOf(item.mime, item.name) })
+    })
+  }
+
   async createFolder(path: string): Promise<DriveItem> {
     const item = this.toItem(await this.client.sendText('me', formatCaption('', path, '')))
     if (!item) throw new Error('폴더를 만들지 못했습니다.')
@@ -174,7 +185,10 @@ class TelegramDrive implements Drive {
     // 원본 그대로 보관하려고 사진·영상도 모두 '파일'로 올립니다.
     // 형식을 모르는 파일은 라이브러리가 빈 형식으로 보내므로 미리 채웁니다.
     const source = file.type ? file : new File([file], file.name, { type: mimeOf('', file.name) })
-    const media = InputMedia.document(source, { fileName: file.name, caption })
+    const frame = source.type.startsWith('video/') ? await videoFrame(source) : null
+    const thumb = frame ? new Uint8Array(await frame.arrayBuffer()) : undefined
+    signal.throwIfAborted()
+    const media = InputMedia.document(source, { fileName: file.name, caption, thumb })
     const msg = await this.client.sendMedia('me', media, { progressCallback: onProgress, abortSignal: signal })
     const item = this.toItem(msg)
     if (!item) throw new Error('업로드한 파일을 읽지 못했습니다.')

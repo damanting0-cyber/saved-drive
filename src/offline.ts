@@ -105,6 +105,7 @@ export function offlineDrive({ account, items, savedAt }: Snapshot): Drive & { o
     async thumbnail(item) {
       return (await loadThumb(item.id)) ?? null
     },
+    head: async () => null,
     createFolder: refuse,
     upload: refuse,
     download: refuse,

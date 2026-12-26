@@ -11,6 +11,7 @@ import {
   type DriveItem,
   type Kind,
 } from './drive.ts'
+import { videoFrame } from './frame.ts'
 import { explain } from './errors.ts'
 import {
   clearOfflineData,
@@ -38,6 +39,7 @@ const KINDS: Record<Kind, { label: string; badge: string }> = {
 const PAGE = 200
 // 미리보기는 파일 전체를 메모리에 올리므로 크기를 제한합니다.
 const PREVIEW_LIMITS = { image: 200, video: 300, audio: 200, pdf: 100, text: 5 }
+const HEAD_BYTES = 3 * 1024 * 1024 // 썸네일 없는 영상에서 장면을 뽑으려고 받는 앞부분
 const QUICK_SKIP = 500 * 1024 // 이보다 작은 사진은 바로 원본을 엽니다.
 const TEXT_SHOWN = 300_000 // 글자 파일에서 보여줄 바이트
 const SORTS: [Settings['sort'], string, string][] = [
@@ -132,19 +134,37 @@ export function showDrive(
         if (!thumbs.has(id)) {
           // 전에 받은 썸네일이 있으면 다시 받지 않습니다.
           const saved = isDemo ? undefined : await loadThumb(id)
-          const blob = saved ?? (await drive.thumbnail(job.item))
+          let blob = saved ?? (await drive.thumbnail(job.item))
+          if (!blob && job.item.kind === 'video' && !offline) {
+            const part = await drive.head(job.item, HEAD_BYTES)
+            // 뽑지 못한 영상은 빈 값을 남겨 다시 받지 않습니다.
+            blob = part && ((await videoFrame(part)) ?? new Blob())
+          }
           if (!blob) continue
           if (!saved && !isDemo && !offline) saveThumb(id, blob)
+          if (!blob.size) continue
           if (!thumbs.has(id)) thumbs.set(id, URL.createObjectURL(blob))
         }
-        // 받는 사이 목록이 다시 그려졌을 수 있어 지금 화면의 칸을 찾습니다.
-        const el = list.querySelector(`.thumb[data-id="${id}"]`)
-        el?.replaceChildren(h('img', { src: thumbs.get(id)!, alt: '', className: 'fresh' }))
+        showThumb(id)
       } catch {
         // 미리보기가 없으면 종류 표시를 그대로 둡니다.
       }
     }
     thumbWorkers--
+  }
+  // 받는 사이 목록이 다시 그려졌을 수 있어 지금 화면의 칸을 찾습니다.
+  function showThumb(id: number) {
+    const el = list.querySelector(`.thumb[data-id="${id}"]`)
+    el?.replaceChildren(h('img', { src: thumbs.get(id)!, alt: '', className: 'fresh' }))
+  }
+  /** 앞부분만으로 못 만든 영상은 한 번 재생하면 썸네일이 생깁니다. */
+  async function keepFrame(item: DriveItem, blob: Blob) {
+    if (thumbs.has(item.id)) return
+    const frame = await videoFrame(blob)
+    if (!frame) return
+    if (!isDemo) saveThumb(item.id, frame)
+    thumbs.set(item.id, URL.createObjectURL(frame))
+    showThumb(item.id)
   }
   const observer = new IntersectionObserver((entries) => {
     for (const entry of entries) {
@@ -953,6 +973,7 @@ export function showDrive(
       const blob = await load()
       if (abort.signal.aborted) return
       if (!blob) return needsNetwork()
+      if (type === 'video') keepFrame(item, blob)
       if (savesByShare()) {
         loadedFile = shareable(item, blob)
         save.disabled = false
@@ -1000,7 +1021,7 @@ export function showDrive(
       body.replaceChildren('불러오는 중…')
       const small =
         (offline ? null : await drive.thumbnail(item, true).catch(() => null)) ??
-        (isDemo ? undefined : await loadThumb(item.id))
+        (isDemo ? undefined : await loadThumb(item.id).then((b) => (b?.size ? b : undefined)))
       if (abort.signal.aborted) return
       if (!small) return offline ? needsNetwork() : tooBig ? sayTooBig() : run()
       url = URL.createObjectURL(small)

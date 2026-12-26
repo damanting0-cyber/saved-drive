@@ -33,6 +33,8 @@ export interface Drive {
   list(onBatch: (items: DriveItem[]) => void, signal: AbortSignal, newerThan?: number): Promise<void>
   /** large: 미리보기용으로 가장 쓸 만한 작은 이미지 */
   thumbnail(item: DriveItem, large?: boolean): Promise<Blob | null>
+  /** 파일의 앞부분만 받습니다. 영상 썸네일을 만들 때 씁니다. */
+  head(item: DriveItem, bytes: number): Promise<Blob | null>
   createFolder(path: string): Promise<DriveItem>
   upload(file: File, folder: string, opts: TransferOptions): Promise<DriveItem>
   download(item: DriveItem, sink: (chunk: Uint8Array) => Promise<void>, opts: TransferOptions): Promise<void>

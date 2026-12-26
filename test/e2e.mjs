@@ -163,6 +163,25 @@ try {
   await page.getByRole('button', { name: '닫기' }).click()
   await page.locator('dialog.preview').waitFor({ state: 'detached' })
 
+  // 썸네일 없는 영상은 한 장면을 뽑아 보여줌
+  const clip = await page.evaluate(async () => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 160, height: 90 })
+    const ctx = canvas.getContext('2d')
+    const recorder = new MediaRecorder(canvas.captureStream(30), { mimeType: 'video/webm' })
+    const chunks = []
+    recorder.ondataavailable = (e) => chunks.push(e.data)
+    recorder.start()
+    for (let i = 0; i < 40; i++) {
+      ctx.fillStyle = `hsl(${i * 9} 80% 50%)`
+      ctx.fillRect(0, 0, 160, 90)
+      await new Promise((r) => setTimeout(r, 40))
+    }
+    await new Promise((r) => ((recorder.onstop = r), recorder.stop()))
+    return [...new Uint8Array(await new Blob(chunks).arrayBuffer())]
+  })
+  await page.locator('input[type=file]').setInputFiles({ name: '짧은영상.webm', mimeType: 'video/webm', buffer: Buffer.from(clip) })
+  await page.locator('.files li', { hasText: '짧은영상.webm' }).locator('.thumb img').waitFor({ timeout: 15_000 })
+
   const downloading = page.waitForEvent('download')
   await page.evaluate(() => delete window.showSaveFilePicker)
   await page.getByLabel('플레이리스트_드라이브.mp3 선택').check()
