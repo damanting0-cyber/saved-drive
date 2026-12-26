@@ -31,7 +31,8 @@ self.addEventListener('fetch', (e) => {
       if (request.mode === 'navigate') {
         const slow = new Promise((_, reject) => setTimeout(reject, 3000))
         try {
-          const response = await Promise.race([fetch(request), slow])
+          // 브라우저에 남은 옛 화면을 쓰지 않도록 서버에 다시 확인합니다.
+          const response = await Promise.race([fetch(request.url, { cache: 'no-cache' }), slow])
           if (response.ok) return response
         } catch {
           // 아래에서 저장본을 씁니다.

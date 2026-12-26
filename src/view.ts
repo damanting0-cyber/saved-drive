@@ -51,14 +51,20 @@ function icon(path: string): SVGSVGElement {
   return svg
 }
 
-export function showDrive(root: HTMLElement, drive: Drive, isDemo: boolean) {
+export function showDrive(
+  root: HTMLElement,
+  drive: Drive,
+  isDemo: boolean,
+  startFolder: string,
+  onFolder: (folder: string) => void,
+) {
   const items = new Map<number, DriveItem>()
   const selected = new Set<number>()
   const thumbs = new Map<number, string>()
   // 빈 폴더는 파일이 생기기 전까지 이 브라우저에만 남습니다.
   const DRAFTS = 'saved-drive-folders'
   let drafts: string[] = isDemo ? [] : JSON.parse(localStorage.getItem(DRAFTS) ?? '[]')
-  let folder = ''
+  let folder = startFolder
   let query = ''
   let kind: Kind | null = null
   const settings = loadSettings()
@@ -405,6 +411,7 @@ export function showDrive(root: HTMLElement, drive: Drive, isDemo: boolean) {
 
   function render() {
     observer.disconnect()
+    onFolder(folder)
     renderShelf()
     renderCrumbs()
     renderActions()
