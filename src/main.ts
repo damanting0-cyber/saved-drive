@@ -1,6 +1,7 @@
 import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css'
 import './style.css'
 import type { Drive } from './drive.ts'
+import { followKeyboard } from './keyboard.ts'
 import { loadSnapshot, offlineDrive } from './offline.ts'
 import { applySettings, loadSettings } from './settings.ts'
 import { takeResume, watchForUpdates } from './update.ts'
@@ -13,6 +14,7 @@ let folder = ''
 const resumed = takeResume()
 
 applySettings(loadSettings())
+followKeyboard()
 
 function open(drive: Drive, isDemo = false) {
   if (opened) return

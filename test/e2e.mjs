@@ -173,6 +173,26 @@ try {
     await page.locator('dialog').waitFor({ state: 'detached' })
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, '모바일 가로 넘침')
   }
+  // 키보드가 올라오면 창이 그 위로 올라감 (화면 높이가 줄어든 것을 흉내 냄)
+  const typing = await browser.newContext({ ...playwright.devices['iPhone 13'] })
+  await typing.addInitScript(() => {
+    const view = Object.assign(new EventTarget(), { height: 0, offsetTop: 0, scale: 1 })
+    Object.defineProperty(view, 'height', { get: () => document.documentElement.clientHeight - (window.kb ?? 0) })
+    Object.defineProperty(window, 'visualViewport', { value: view })
+  })
+  const keys = await typing.newPage()
+  await keys.goto('http://localhost:4178/')
+  await keys.getByText('계정 없이 먼저 둘러보기').click()
+  await keys.getByRole('button', { name: '새 폴더' }).click()
+  const below = () => keys.locator('dialog').evaluate((d) => document.documentElement.clientHeight - d.getBoundingClientRect().bottom)
+  await keys.evaluate(() => ((window.kb = 320), window.visualViewport.dispatchEvent(new Event('resize'))))
+  await keys.waitForTimeout(700)
+  assert.ok((await below()) >= 320, `창이 키보드에 가림: ${await below()}`)
+  await keys.evaluate(() => ((window.kb = 0), window.visualViewport.dispatchEvent(new Event('resize'))))
+  await keys.waitForTimeout(700)
+  assert.ok((await below()) < 320)
+  await typing.close()
+
   // 아이폰: 받은 뒤 공유 창으로 저장
   const phone = await browser.newContext({ ...playwright.devices['iPhone 13'] })
   await phone.addInitScript(() => {

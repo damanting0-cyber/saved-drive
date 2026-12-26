@@ -281,3 +281,11 @@ dialog.closing[open]::backdrop { animation: fade-out 0.18s var(--ease) forwards;
 .choices button { padding: 5px 12px; border-radius: 99px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .transfers li button.primary { grid-column: 1 / -1; margin-top: 8px; }
 .actions-sheet .sheet-head { background: none; }
+
+/* ── 키보드가 올라오면 그 위로 ── */
+dialog:modal { top: var(--vv-top, 0px); bottom: var(--kb, 0px); max-height: calc(100% - var(--kb, 0px) - var(--vv-top, 0px) - 16px); overflow: auto; transition: top 0.25s var(--ease), bottom 0.25s var(--ease); }
+.actions, .transfers, .toast, .drive:has(.actions:not([hidden])) .transfers, body:has(.actions:not([hidden])) .toast { translate: 0 calc(-1 * var(--kb, 0px)); }
+.toast { translate: -50% calc(-1 * var(--kb, 0px)); }
+body:has(.actions:not([hidden])) .toast { translate: -50% calc(-1 * var(--kb, 0px)); }
+.keyboard .login { padding-bottom: calc(var(--kb) + 24px); }
+.keyboard dialog.sheet { padding-bottom: 16px; }
