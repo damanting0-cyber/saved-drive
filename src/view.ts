@@ -151,6 +151,7 @@ export function showDrive(
   const more = h('button', { className: 'more', hidden: true, onclick: () => ((limit += PAGE), render()) }, '더 보기')
   const status = h('p', { className: 'status', role: 'status' })
   const drop = h('div', { className: 'drop', hidden: true })
+  const content_ = h('div', { className: 'content' }, status, list, more)
   const sortLabel = () => SORTS.find(([key]) => key === settings.sort)![settings.reverse ? 2 : 1]
   const sortButton = h('button', {
     className: 'sort',
@@ -265,10 +266,8 @@ export function showDrive(
           h('button', { disabled: offline, onclick: newFolder }, '새 폴더'),
           sortButton,
         ),
+        content_,
         actions,
-        status,
-        list,
-        more,
       ),
       picker,
       transfers.panel,
@@ -331,16 +330,33 @@ export function showDrive(
         ),
       )
     }
-    shelf.replaceChildren(h('p', {}, h('b', {}, formatSize(size)), ` 보관 중, 파일 ${items.size}개`), bar, legend)
+    shelf.replaceChildren(
+      h('p', { className: 'total' }, h('b', {}, formatSize(size)), h('span', {}, `파일 ${items.size}개 보관 중`)),
+      bar,
+      legend,
+    )
   }
 
   function openFolder(path: string) {
+    // 밖으로 나갈 때는 왼쪽에서, 안으로 들어갈 때는 오른쪽에서 들어옵니다.
+    const from = path === folder ? 0 : inFolder(folder, path) ? -1 : 1
     folder = path
     selected.clear()
     limit = PAGE
-    entering = true
     render()
     window.scrollTo(0, 0)
+    slide(from)
+  }
+
+  function slide(from: number) {
+    if (!from || !settings.motion || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    content_.animate(
+      [
+        { opacity: 0, translate: `${from * 56}px 0` },
+        { opacity: 1, translate: '0 0' },
+      ],
+      { duration: 380, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+    )
   }
 
   function renderCrumbs() {
@@ -412,24 +428,41 @@ export function showDrive(
     )
   }
 
+  const chosenItems = () => [...selected].map((id) => items.get(id)).filter((i): i is DriveItem => !!i)
+
   function renderActions() {
-    const chosen = [...selected].map((id) => items.get(id)).filter((i): i is DriveItem => !!i)
-    const shown = visible()
-    actions.hidden = !chosen.length
-    if (!chosen.length) return actions.replaceChildren()
+    const count = chosenItems().length
+    actions.hidden = !count
+    if (!count) return actions.replaceChildren()
     actions.replaceChildren(
-      h('b', {}, `${chosen.length}개 선택`),
-      h('button', { onclick: () => download(chosen) }, '다운로드'),
-      h('button', { disabled: busy, onclick: () => move(chosen) }, '폴더로 이동'),
-      ...(chosen.length === 1 ? [h('button', { disabled: busy, onclick: () => rename(chosen[0]) }, '이름 바꾸기')] : []),
-      h('button', { className: 'danger', disabled: busy, onclick: () => remove(chosen) }, '삭제'),
-      h(
-        'button',
-        { className: 'link', onclick: () => (shown.forEach((i) => selected.add(i.id)), render()) },
-        `이 목록 ${shown.length}개 모두 선택`,
-      ),
-      h('button', { className: 'link', onclick: () => (selected.clear(), render()) }, '선택 해제'),
+      h('button', { className: 'link', 'aria-label': '선택 해제', onclick: () => (selected.clear(), render()) }, '✕'),
+      h('b', {}, `${count}개 선택`),
+      h('button', { className: 'dots', 'aria-label': '선택 항목 작업', 'aria-haspopup': 'dialog', onclick: openActions }, '⋯'),
     )
+  }
+
+  function openActions() {
+    const chosen = chosenItems()
+    const shown = visible()
+    if (!chosen.length) return
+    let close = () => {}
+    const action = (label: string, run: () => void, props: { disabled?: boolean; className?: string } = {}) =>
+      h('button', { ...props, onclick: () => (close(), run()) }, label)
+    const dialog = h(
+      'dialog',
+      { className: 'sheet actions-sheet', 'aria-label': '선택 항목 작업' },
+      h('div', { className: 'sheet-head' }, h('h2', {}, `${chosen.length}개 선택`), h('button', { className: 'link', onclick: () => close() }, '닫기')),
+      h(
+        'div',
+        { className: 'action-list' },
+        action('다운로드', () => download(chosen), { disabled: offline }),
+        action('폴더로 이동', () => move(chosen), { disabled: busy }),
+        ...(chosen.length === 1 ? [action('이름 바꾸기', () => rename(chosen[0]), { disabled: busy })] : []),
+        action(`이 목록 ${shown.length}개 모두 선택`, () => (shown.forEach((i) => selected.add(i.id)), render())),
+        action('삭제', () => remove(chosen), { disabled: busy, className: 'danger' }),
+      ),
+    )
+    close = openDialog(dialog)
   }
 
   function render() {

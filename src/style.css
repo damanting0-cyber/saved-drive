@@ -85,9 +85,9 @@ input:not([type='checkbox']) {
 .brand { font-size: 1.25rem; font-weight: 800; margin-right: 12px; white-space: nowrap; }
 header input[type='search'] { max-width: 420px; margin-right: auto; }
 .notice { margin: 0; padding: 6px 24px; background: var(--warn); font-size: 0.875rem; }
-.drive main { max-width: 1080px; margin: 0 auto; padding: 24px 24px 160px; }
+.drive main { max-width: 1080px; margin: 0 auto; padding: 24px 24px 160px; overflow-x: clip; }
 
-.shelf p { margin: 0 0 8px; color: var(--dim); }
+.shelf p { margin: 0 0 8px; color: var(--dim); display: grid; }
 .shelf p b { color: var(--ink); font-size: 2rem; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 .bar { display: flex; gap: 2px; height: 14px; border-radius: 4px; overflow: hidden; background: var(--line); }
 .bar span { flex-basis: 3px; background: var(--c); }
@@ -104,7 +104,11 @@ header input[type='search'] { max-width: 420px; margin-right: auto; }
 
 .toolbar { display: flex; gap: 8px; align-items: center; margin: 24px 0 8px; flex-wrap: wrap; }
 .crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-right: auto; font-weight: 600; }
-.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 12px; background: color-mix(in srgb, var(--tint) 78%, transparent); border-radius: 10px; position: sticky; top: calc(var(--header, 64px) + 8px); z-index: 1; }
+.actions { position: fixed; left: 0; right: 0; margin: 0 auto; width: max-content; max-width: calc(100vw - 24px); bottom: calc(16px + env(safe-area-inset-bottom)); display: flex; gap: 14px; align-items: center; padding: 8px 8px 8px 14px; background: color-mix(in srgb, var(--tint) 82%, transparent); border: 1px solid var(--line); border-radius: 99px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.18); z-index: 3; }
+.dots { width: 40px; height: 40px; padding: 0; border-radius: 50%; font-size: 1.4rem; line-height: 1; font-weight: 800; }
+.action-list { display: grid; gap: 6px; }
+.action-list button { text-align: left; padding: 13px 16px; border-radius: 12px; }
+.drive:has(.actions:not([hidden])) .transfers, body:has(.actions:not([hidden])) .toast { bottom: calc(92px + env(safe-area-inset-bottom)); }
 .status { color: var(--dim); }
 .status:empty { display: none; }
 
@@ -275,3 +279,4 @@ dialog.closing[open]::backdrop { animation: fade-out 0.18s var(--ease) forwards;
 .choices { display: flex; flex-wrap: wrap; gap: 6px; max-height: 30vh; overflow: auto; margin-bottom: 12px; }
 .choices button { padding: 5px 12px; border-radius: 99px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .transfers li button.primary { grid-column: 1 / -1; margin-top: 8px; }
+.actions-sheet .sheet-head { background: none; }
