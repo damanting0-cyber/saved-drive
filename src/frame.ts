@@ -10,6 +10,22 @@ export async function isDark(blob: Blob): Promise<boolean> {
   return darkCanvas(canvas)
 }
 
+/** 사진 원본으로 목록용 작은 그림을 만듭니다. 이 기기가 못 읽는 형식이면 null */
+export async function shrink(blob: Blob): Promise<Blob | null> {
+  const url = URL.createObjectURL(blob)
+  try {
+    const image = new Image()
+    image.src = url
+    await image.decode()
+    const canvas = draw(image, image.naturalWidth, image.naturalHeight, 320)
+    return await new Promise((r) => canvas.toBlob(r, 'image/jpeg', 0.8))
+  } catch {
+    return null
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}
+
 function draw(source: CanvasImageSource, width: number, height: number, max: number) {
   const scale = Math.min(1, max / Math.max(width, height))
   const canvas = document.createElement('canvas')

@@ -14,7 +14,7 @@ import {
   type Drive,
   type DriveItem,
   type Kind, GoneError, RejectedError } from './drive.ts'
-import { isDark, videoFrame } from './frame.ts'
+import { isDark, videoFrame, shrink } from './frame.ts'
 import { pickFolder } from './picker.ts'
 import { watchBack } from './back.ts'
 import { explain, retryDelay, showError } from './errors.ts'
@@ -198,13 +198,32 @@ export function showDrive(
   // 직접 뽑은 장면은 표시해 둬서, 어두워도 다시 뽑지 않습니다.
   const made = (frame: Blob) => new Blob([frame], { type: 'image/jpeg;made=1' })
 
+  const ORIGINAL_THUMB = 15 * 1024 * 1024 // 썸네일이 없는 사진은 이 크기까지 원본을 받아 만듭니다.
+  const tries = new Map<number, number>()
+  const onScreen = (el: HTMLElement) => {
+    const box = el.getBoundingClientRect()
+    return box.bottom > -200 && box.top < window.innerHeight + 200
+  }
+  /** 텔레그램이 썸네일을 안 준 것은 미리보기나 원본으로 만듭니다. */
+  async function thumbFromFile(item: DriveItem): Promise<Blob | null> {
+    const light = item.preview && drive.preview ? await drive.preview(item) : null
+    if (item.kind === 'video') return light && (await videoFrame(light))
+    const source = light ?? (item.size <= ORIGINAL_THUMB ? await drive.head(item, item.size) : null)
+    return source && (await shrink(source))
+  }
+
   async function loadThumbs() {
     if (thumbWorkers >= 3) return
     thumbWorkers++
-    for (let job = thumbQueue.shift(); job; job = thumbQueue.shift()) {
+    // 가장 나중에 보인 것부터: 빨리 넘겨도 지금 보는 칸이 먼저 채워집니다.
+    for (let job = thumbQueue.pop(); job; job = thumbQueue.pop()) {
       await idle()
       const { id, kind } = job.item
       if (!job.el.isConnected) continue
+      if (!onScreen(job.el)) {
+        observer.observe(job.el) // 다시 보이면 그때 받습니다.
+        continue
+      }
       try {
         if (thumbs.has(id)) {
           showThumb(id)
@@ -220,13 +239,24 @@ export function showDrive(
         const given = await drive.thumbnail(job.item)
         const dark = !!given && video && (await isDark(given))
         if (given && !dark) keepThumb(id, given)
-        else if (video && !offline) {
+        else if (!offline && !given && (!video || job.item.preview)) {
+          const own = await thumbFromFile(job.item)
+          if (own) keepThumb(id, made(own))
+          else if (video) {
+            frameQueue.push(job)
+            loadFrames()
+          }
+        } else if (video && !offline) {
           if (given) keepThumb(id, given, false) // 뽑는 동안은 검은 것이라도
           frameQueue.push(job)
           loadFrames()
         }
       } catch {
-        // 미리보기가 없으면 종류 표시를 그대로 둡니다.
+        // 요청 제한 같은 일시적인 실패일 수 있어 잠시 뒤에 두 번까지 다시 해 봅니다.
+        const count = (tries.get(id) ?? 0) + 1
+        tries.set(id, count)
+        const el = job.el
+        if (count < 3) setTimeout(() => el.isConnected && observer.observe(el), count * 10_000)
       }
     }
     thumbWorkers--
@@ -235,7 +265,7 @@ export function showDrive(
   async function loadFrames() {
     if (framing) return
     framing = true
-    for (let job = frameQueue.shift(); job; job = frameQueue.shift()) {
+    for (let job = frameQueue.pop(); job; job = frameQueue.pop()) {
       await idle()
       const { id } = job.item
       if (!job.el.isConnected) continue
