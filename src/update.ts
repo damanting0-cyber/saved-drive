@@ -23,7 +23,7 @@ function busy(): boolean {
   // 전송, 열린 창·메뉴, 선택, 로그인 중간 단계
   if (
     document.querySelector(
-      'dialog[open], .menu, .transfers:not([hidden]), .actions:not([hidden]), .qr, input[type=password], input[autocomplete=one-time-code]',
+      'dialog[open], .menu, .activity:not([hidden]), .actions:not([hidden]), .qr, input[type=password], input[autocomplete=one-time-code]',
     )
   ) {
     return true

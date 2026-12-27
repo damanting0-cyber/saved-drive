@@ -14,7 +14,7 @@ import {
   type DriveItem,
   type Kind, GoneError, RejectedError } from './drive.ts'
 import { videoFrame } from './frame.ts'
-import { pickFolder, progressDialog } from './picker.ts'
+import { pickFolder } from './picker.ts'
 import { watchBack } from './back.ts'
 import { explain, retryDelay, showError } from './errors.ts'
 import {
@@ -137,6 +137,17 @@ export function showDrive(
   let fullSyncedAt = 0
 
   const transfers = createTransfers()
+  // 옮기기·지우기는 화면을 막지 않으므로, 겹치면 순서대로 합니다.
+  let edits: Promise<unknown> = Promise.resolve()
+  let pendingEdits = 0
+  function serial<T>(run: () => Promise<T>): Promise<T> {
+    if (pendingEdits++) toast('앞 작업이 끝난 뒤 이어서 합니다.')
+    const next = edits.then(run).finally(() => pendingEdits--)
+    edits = next.catch(() => {})
+    return next
+  }
+  /** 기다리는 사이 바뀌었을 수 있어 지금 목록의 것으로 */
+  const current = (chosen: DriveItem[]) => chosen.map((i) => items.get(i.id)).filter((i): i is DriveItem => !!i)
 
   const live = () => [...items.values()].filter((i) => !i.trashed) // 휴지통에 없는 것
   const files = () => live().filter((i) => !i.marker)
@@ -155,6 +166,8 @@ export function showDrive(
     if (thumbWorkers >= 3) return
     thumbWorkers++
     for (let job = thumbQueue.shift(); job; job = thumbQueue.shift()) {
+      // 미리보기를 여는 동안에는 쉬어서, 보고 있는 것이 먼저 받아지게 합니다.
+      while (document.querySelector('dialog.preview')) await new Promise((r) => setTimeout(r, 300))
       const { id } = job.item
       if (!job.el.isConnected) continue
       try {
@@ -311,7 +324,7 @@ export function showDrive(
     const sync = h('p', { className: 'sync-line', role: 'status' })
     const tick = () => {
       const left = Math.ceil((Math.max(waitUntil, loadFailed ? retryAt : 0) - Date.now()) / 1000)
-      sync.textContent = left > 0 ? `동기화 ${left}초 남음` : busy ? '동기화 중…' : loadFailed ? '동기화 대기 중' : '동기화 완료'
+      sync.textContent = left > 0 ? `동기화 ${left}초 남음` : locked() ? '동기화 중…' : loadFailed ? '동기화 대기 중' : '동기화 완료'
     }
     tick()
     const ticking = window.setInterval(() => (sync.isConnected ? tick() : clearInterval(ticking)), 1000)
@@ -419,7 +432,6 @@ export function showDrive(
       ),
       add,
       picker,
-      transfers.panel,
       drop,
     ),
   )
@@ -486,7 +498,12 @@ export function showDrive(
       )
     }
     shelf.replaceChildren(
-      h('p', { className: 'total' }, h('b', {}, formatSize(size)), h('span', {}, `파일 ${files().length}개 보관 중`)),
+      h(
+        'div',
+        { className: 'shelf-top' },
+        h('p', { className: 'total' }, h('b', {}, formatSize(size)), h('span', {}, `파일 ${files().length}개 보관 중`)),
+        transfers.badge,
+      ),
       bar,
       legend,
     )
@@ -542,7 +559,7 @@ export function showDrive(
     backButton.hidden = !folder
     backButton.dataset.path = parentOf(folder)
     folderMenu.hidden = !folder || offline
-    folderMenu.disabled = busy
+    folderMenu.disabled = locked()
     viewButton.replaceChildren(icon(settings.view === 'grid' ? GRID : LIST))
   }
 
@@ -651,11 +668,11 @@ export function showDrive(
       button(MOVE, '이동', '폴더로 이동', () => {
         const { files, folders } = chosen()
         move(files, folders)
-      }, { disabled: busy }),
+      }, { disabled: locked() }),
       button(RENAME, '이름', '이름 바꾸기', () => {
         const { files, folders } = chosen()
         folders.length ? renameFolder(folders[0]) : rename(files[0])
-      }, { disabled: busy || count !== 1 }),
+      }, { disabled: locked() || count !== 1 }),
       button(ALL, '전체', '모두 선택', () => {
         visible().forEach((i) => selected.add(i.id))
         shownFolders().forEach((f) => selectedFolders.add(f))
@@ -664,7 +681,7 @@ export function showDrive(
       button(TRASH, '삭제', '삭제', () => {
         const { files, folders } = chosen()
         remove(files, folders)
-      }, { disabled: busy, className: 'danger' }),
+      }, { disabled: locked(), className: 'danger' }),
     )
   }
 
@@ -884,10 +901,12 @@ export function showDrive(
   let gone = 0 // 방금 바꾸는 중에, 텔레그램에 이미 없어서 목록에서 뺀 개수
   const goneNote = () => (gone ? ` ${gone}개는 텔레그램에 이미 없어 목록에서 뺐습니다.` : '')
 
+  const locked = () => busy && !changing // 목록을 받는 중. 옮기는 중에는 다음 작업을 받아 둡니다.
+
   async function apply(
     targets: DriveItem[],
     change: (i: DriveItem) => { folder?: string; name?: string; trashed?: boolean },
-    progress?: string, // 주면 ‘이동 중… N / N’ 창을 띄웁니다.
+    progress?: string, // 작업 상자에 보일 이름
   ): Promise<boolean> {
     if (busy) {
       toast('목록을 불러오는 중입니다. 끝난 뒤 다시 해 주세요.')
@@ -912,16 +931,19 @@ export function showDrive(
     let failure = ''
     let cause: unknown
     gone = 0
-    const modal = progress && targets.length ? progressDialog(progress, targets.length) : null
+    const job = targets.length ? transfers.task(progress ?? '변경', targets.length) : null
+    let shown = Date.now()
     for (const item of targets) {
-      if (!modal) status.textContent = `변경하는 중… ${done + 1}/${targets.length}`
+      if (job?.signal.aborted) break
+      // 옮긴 것이 바로 사라지게 가끔 다시 그립니다.
+      if (Date.now() - shown > 1000) (render(), (shown = Date.now()))
       try {
         const next = await drive.update(item, change(item))
         items.delete(item.id)
         items.set(next.id, next)
         selected.delete(item.id)
         done++
-        modal?.update(done)
+        job?.update(done)
       } catch (e) {
         // 한 파일의 문제면 빼고 계속합니다. 요청 제한이나 끊김처럼 다 막히는 것만 멈춥니다.
         if (e instanceof GoneError) {
@@ -936,15 +958,18 @@ export function showDrive(
           failure = 'stopped'
           break
         }
-        modal?.update(done + gone + skipped)
+        job?.update(done + gone + skipped)
       }
     }
     if (failure || skipped) failure = `${targets.length}개 중 ${done}개만 바꿨습니다.${goneNote()}`
-    await modal?.close(!failure)
+    if (job?.signal.aborted) failure = `취소했습니다. ${targets.length}개 중 ${done}개만 바꿨습니다.`
+    if (failure && cause) job?.fail(cause)
+    else job?.done(failure || undefined)
     busy = changing = false
     render()
     // 요청 제한이면 알림에서도 남은 시간이 줄어듭니다.
-    if (failure) showError(toast(failure, 15_000), cause, (t) => `${failure} ${t}`)
+    if (failure && cause) showError(toast(failure, 15_000), cause, (t) => `${failure} ${t}`)
+    else if (failure) toast(failure)
     return !failure
   }
 
@@ -996,7 +1021,7 @@ export function showDrive(
 
   /** 고른 것을 꾹 눌러 끌면 따라옵니다. 폴더 위에 머물면 들어가고, 놓는 곳으로 옮깁니다. */
   function grab(start: DragStart) {
-    if (busy) return toast('목록을 불러오는 중입니다. 끝난 뒤 다시 해 주세요.')
+    if (locked()) return toast('목록을 불러오는 중입니다. 끝난 뒤 다시 해 주세요.')
     const chosen = chosenItems()
     const folders = [...selectedFolders].filter((f) => ![...selectedFolders].some((p) => p !== f && inFolder(f, p)))
     const origin = folder
@@ -1019,11 +1044,16 @@ export function showDrive(
     const movable = chosen.filter((i) => i.editable)
     if (!movable.length && !folders.length) return toast('스티커와 원형 영상은 옮길 수 없습니다.')
     if (!folders.length && movable.every((i) => i.folder === to)) return toast('이미 그 폴더에 있습니다.')
+    clearSelection()
+    render()
+    await serial(() => runMove(current(movable), folders, to, chosen.length - movable.length))
+  }
+
+  async function runMove(movable: DriveItem[], folders: string[], to: string, skipped: number) {
     const moves = folders
       .map((from): [string, string] => [from, cleanFolder(`${to}/${from.split('/').pop()}`)])
       .filter(([from, dest]) => from !== dest)
     if (!(await relocate(moves, movable, to, [], '이동'))) return
-    const skipped = chosen.length - movable.length
     toast(`${movable.length + folders.length - gone}개를 ‘${to || '최상위'}’ 폴더로 옮겼습니다.${goneNote()}${skipped ? ` 스티커·원형 영상 ${skipped}개는 옮길 수 없습니다.` : ''}`)
   }
 
@@ -1033,7 +1063,7 @@ export function showDrive(
     if (!value?.trim()) return
     const name = item.kind === 'note' ? value.trim() : keepExtension(value.trim(), item.name)
     if (name === item.name) return
-    await apply([item], () => ({ name }))
+    await serial(() => apply(current([item]), () => ({ name })))
   }
 
   /** 폴더 경로를 바꾸면서 그 안의 파일과 빈 폴더를 함께 옮깁니다. files는 to 폴더로 옮깁니다. */
@@ -1065,7 +1095,6 @@ export function showDrive(
         return false
       }
     }
-    clearSelection()
     render()
     return true
   }
@@ -1077,7 +1106,7 @@ export function showDrive(
     if (!name || name === current) return
     const to = [...from.split('/').slice(0, -1), name].join('/')
     const open = folder === from
-    if (!(await relocate([[from, to]]))) return
+    if (!(await serial(() => relocate([[from, to]])))) return
     if (open) folder = to
     render()
   }
@@ -1092,7 +1121,7 @@ export function showDrive(
     })
     if (ok === null) return
     const parent = from.split('/').slice(0, -1).join('/')
-    if (await relocate([[from, parent]])) openFolder(parent)
+    if (await serial(() => relocate([[from, parent]]))) openFolder(parent)
   }
 
   /** 삭제는 휴지통으로 옮깁니다. 설명을 달 수 없는 스티커·원형 영상만 바로 지웁니다. */
@@ -1116,13 +1145,18 @@ export function showDrive(
       })
       if (ok === null) return
     }
+    clearSelection()
+    render()
+    await serial(() => runRemove(current(keep), current(fixed), current(chosen), folders))
+  }
+
+  async function runRemove(keep: DriveItem[], fixed: DriveItem[], chosen: DriveItem[], folders: string[]) {
     // 폴더를 먼저 정리합니다. 중간에 취소하면 아무 파일도 지워지지 않습니다.
     const here = folder
     if (folders.length && !(await relocate(folders.map((f): [string, string] => [f, here]), [], '', chosen))) return
     if (!chosen.length) return toast(`폴더 ${folders.length}개를 삭제했습니다.`)
-    if (keep.length && !(await apply(keep, () => ({ trashed: true }), keep.length > 1 ? '휴지통으로 이동' : undefined))) return
+    if (keep.length && !(await apply(keep, () => ({ trashed: true }), '휴지통으로 이동'))) return
     if (fixed.length && !(await destroy(fixed))) return
-    clearSelection()
     render()
     toast(`${keep.length ? `${keep.length - gone}개를 휴지통으로 옮겼습니다.${goneNote()}` : `${fixed.length}개를 삭제했습니다.`}`)
   }
@@ -1135,8 +1169,10 @@ export function showDrive(
     }
     loading.abort() // 지우는 중에 뒤에서 받던 목록이 되살리지 않게 합니다.
     loading = new AbortController()
+    const job = transfers.task('영구 삭제', targets.length)
     try {
       await drive.remove(targets)
+      job.done()
       for (const item of targets) {
         items.delete(item.id)
         selected.delete(item.id)
@@ -1146,6 +1182,7 @@ export function showDrive(
       render()
       return true
     } catch (e) {
+      job.fail(e)
       toast(`삭제하지 못했습니다. ${explain(e)} 새로고침해 확인해 주세요.`)
       return false
     }
@@ -1155,7 +1192,7 @@ export function showDrive(
     let close = () => {}
     const body = h('div', {})
     const restore = async (targets: DriveItem[]) => {
-      await apply(targets, () => ({ trashed: false }), targets.length > 1 ? '복원' : undefined)
+      await serial(() => apply(current(targets), () => ({ trashed: false }), '복원'))
       draw()
     }
     const purge = async (targets: DriveItem[]) => {
@@ -1166,7 +1203,7 @@ export function showDrive(
         danger: true,
       })
       if (ok === null) return
-      await destroy(targets)
+      await serial(() => destroy(current(targets)))
       draw()
     }
     function draw() {
@@ -1238,7 +1275,7 @@ export function showDrive(
     )
     // 미리보기를 닫고 선택 메뉴와 같은 작업을 이 파일 하나에 합니다.
     const manage = (label: string, run: () => void, className = '') =>
-      h('button', { className, disabled: offline || busy, onclick: () => (close(), run()) }, label)
+      h('button', { className, disabled: offline || locked(), onclick: () => (close(), run()) }, label)
     const dialog = h(
       'dialog',
       { className: 'preview' },

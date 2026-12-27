@@ -1,7 +1,7 @@
 // 폴더를 직접 눌러 들어가며 옮길 곳을 고르는 창, 그리고 진행 상황 창.
 import { childFolders, cleanFolder } from './drive.ts'
 import { ask, h } from './dom.ts'
-import { leave, openDialog } from './ui.ts'
+import { openDialog } from './ui.ts'
 
 /** 고른 폴더 경로('' 는 최상위). 취소하면 null */
 export function pickFolder(all: string[], start: string, blocked: (path: string) => boolean): Promise<string | null> {
@@ -61,23 +61,3 @@ export function pickFolder(all: string[], start: string, blocked: (path: string)
 }
 
 /** 끝날 때까지 닫을 수 없는 진행 창 */
-export function progressDialog(label: string, total: number) {
-  const text = h('p', { role: 'status' }, `${label} 중… 0 / ${total}`)
-  const bar = h('progress', { max: total, value: 0 })
-  const dialog = h('dialog', { className: 'ask progress', 'aria-label': `${label} 중` }, text, bar)
-  dialog.addEventListener('cancel', (e) => e.preventDefault())
-  dialog.addEventListener('close', () => dialog.remove())
-  document.body.append(dialog)
-  dialog.showModal()
-  return {
-    update(done: number) {
-      text.textContent = `${label} 중… ${done} / ${total}`
-      bar.value = done
-    },
-    async close(completed: boolean) {
-      // 마지막 숫자(N / N)가 보이도록 잠깐 둡니다.
-      if (completed) await new Promise((r) => setTimeout(r, 400))
-      leave(dialog, () => dialog.close())
-    },
-  }
-}

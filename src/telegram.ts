@@ -38,7 +38,7 @@ export async function resume(client: TelegramClient): Promise<Drive | null> {
   }
 }
 
-const MB = 1024 * 1024
+const PART = 512 * 1024 // 텔레그램이 한 번에 주는 가장 큰 조각
 
 export async function openDrive(client: TelegramClient): Promise<Drive> {
   const me = await client.getMe()
@@ -228,10 +228,10 @@ class TelegramDrive implements Drive {
     return item
   }
 
-  /** start 부터 그 1MB 구간 끝까지. 영상을 필요한 부분만 받아 재생할 때 씁니다. */
+  /** start 부터 그 512KB 구간 끝까지. 영상을 필요한 부분만 받아 재생할 때 씁니다. */
   async range(item: DriveItem, start: number): Promise<Uint8Array> {
-    const block = start - (start % MB)
-    const end = Math.min(block + MB, item.size)
+    const block = start - (start % PART)
+    const end = Math.min(block + PART, item.size)
     return this.withFreshFile(item, async (msg) => {
       const file = this.fileOf(msg)
       if (!file) throw new Error('파일이 없는 메시지입니다.')

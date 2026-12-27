@@ -39,7 +39,7 @@ try {
   await page.locator('dialog.ask input').fill('생활/메모')
   await page.getByRole('button', { name: '만들기' }).click()
   await page.getByRole('button', { name: '여기로 이동' }).click()
-  await page.getByText('이동 중… 1 / 1').waitFor()
+  await page.getByText('1개를 ‘생활/메모’ 폴더로 옮겼습니다.').waitFor()
   await page.locator('.folder .name', { hasText: '생활' }).waitFor()
 
   // 평소에는 체크박스가 없고, 꾹 누르면 고르기가 시작됨. 고르는 중에는 눌러서 고르고 뺌
@@ -190,7 +190,7 @@ try {
   await act(page, '폴더로 이동')
   await page.locator('.folder-list').getByRole('button', { name: '사진' }).click()
   await page.getByRole('button', { name: '여기로 이동' }).click()
-  await page.getByText('이동 중… 3 / 3').waitFor()
+  await page.getByText(/폴더로 옮겼습니다/).waitFor()
   await page.getByLabel('직장 폴더 선택').waitFor({ state: 'detached' })
   await page.locator('.folder', { hasText: '사진' }).getByRole('button').click()
   assert.match(await page.locator('.folder', { hasText: '직장' }).innerText(), /3개/)
@@ -365,6 +365,7 @@ try {
   await mobile.getByLabel('백업_노트북.zip 선택').dispatchEvent('click')
   await mobile.getByLabel('플레이리스트_드라이브.mp3 선택').dispatchEvent('click')
   await act(mobile, '다운로드')
+  await mobile.locator('.activity', { hasText: '저장' }).click() // 다 받으면 작업 상자에 ‘저장’
   await mobile.locator('.transfers').getByRole('button', { name: '저장' }).waitFor()
   await mobile.waitForTimeout(500)
   if (shots) await mobile.screenshot({ path: `${shots}/share.png` })
