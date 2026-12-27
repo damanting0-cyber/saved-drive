@@ -7,6 +7,7 @@ export interface Settings {
   tile: 'small' | 'medium' | 'large'
   theme: 'auto' | 'light' | 'dark'
   info: boolean
+  flat: boolean // 하위 폴더까지 풀어서 한 목록으로
   motion: boolean
   blur: boolean
 }
@@ -19,6 +20,7 @@ export const DEFAULTS: Settings = {
   tile: 'medium',
   theme: 'auto',
   info: true,
+  flat: false,
   motion: true,
   blur: true,
 }

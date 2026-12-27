@@ -68,6 +68,8 @@ const LIST = 'M3 5h3v3H3zm5 .5h13v2H8zM3 10.5h3v3H3zm5 .5h13v2H8zM3 16h3v3H3zm5 
 const GRID = 'M4 4h7v7H4zm9 0h7v7h-7zM4 13h7v7H4zm9 0h7v7h-7z'
 const GEAR = 'M19.4 13a7.8 7.8 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-1.7-1L15 3.5h-4l-.4 2.5a7.6 7.6 0 0 0-1.7 1l-2.4-1-2 3.4 2 1.6a7.8 7.8 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 0 0 1.7 1l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 1.7-1l2.4 1 2-3.4zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z'
 
+const FLAT = 'M12 3 2 8l10 5 10-5zm-7.6 9L2 13.200 12 18.200 22 13.200 19.600 12 12 15.800zm0 5L2 18.200 12 23.200 22 18.200 19.600 17 12 20.800z'
+
 function icon(path: string): SVGSVGElement {
   const NS = 'http://www.w3.org/2000/svg'
   const svg = document.createElementNS(NS, 'svg')
@@ -363,11 +365,12 @@ export function showDrive(
     className: 'gear tool',
     onclick: () => change({ view: settings.view === 'grid' ? 'list' : 'grid' }),
   })
+  const flatButton = h('button', { className: 'gear tool', onclick: () => (clearSelection(), change({ flat: !settings.flat })) }, icon(FLAT))
   const toolbar = h(
     'div',
     { className: 'toolbar' },
     h('div', { className: 'location' }, backButton, crumbs, folderMenu),
-    h('div', { className: 'controls' }, sortButton, viewButton),
+    h('div', { className: 'controls' }, flatButton, sortButton, viewButton),
   )
 
   // + 버튼: 누르면 직사각형으로 펼쳐져 새 폴더와 파일 올리기를 고릅니다.
@@ -528,7 +531,7 @@ export function showDrive(
   function visible(): DriveItem[] {
     // 종류만 고르면 폴더 구조를 그대로 두고, 검색할 때만 하위 폴더까지 펼쳐 찾습니다.
     const out = files().filter((i) => {
-      if (query ? !inFolder(i.folder, folder) : i.folder !== folder) return false
+      if (query || settings.flat ? !inFolder(i.folder, folder) : i.folder !== folder) return false
       if (kind && i.kind !== kind) return false
       return !query || `${i.name}\n${i.note}`.toLowerCase().includes(query)
     })
@@ -649,6 +652,9 @@ export function showDrive(
     folderMenu.hidden = !folder || offline
     folderMenu.disabled = locked()
     viewButton.replaceChildren(icon(settings.view === 'grid' ? GRID : LIST))
+    flatButton.title = settings.flat ? '폴더로 나눠 보기' : '폴더 풀어 보기'
+    flatButton.setAttribute('aria-label', flatButton.title)
+    flatButton.classList.toggle('on', settings.flat)
     viewButton.title = settings.view === 'grid' ? '목록으로 보기' : '바둑판으로 보기'
     viewButton.setAttribute('aria-label', viewButton.title)
   }
@@ -779,6 +785,7 @@ export function showDrive(
   function shownFolders(): string[] {
     // 종류를 고르면 그 파일이 든 폴더만 보여줍니다.
     const has = (path: string) => !kind || files().some((i) => i.kind === kind && inFolder(i.folder, path))
+    if (!query && settings.flat) return []
     if (!query) return childFolders(allFolders(), folder).map((n) => (folder ? `${folder}/${n}` : n)).filter(has)
     const all = new Set<string>()
     for (const f of allFolders()) {
@@ -1372,7 +1379,8 @@ export function showDrive(
       .catch(() => {}) // 못 만들어도 보는 데는 지장이 없습니다.
   }
 
-  function preview(item: DriveItem) {
+  /** order 는 옆으로 넘길 때의 순서, from 은 넘겨 온 방향 */
+  function preview(item: DriveItem, order: number[] = visible().map((i) => i.id), from = 0) {
     const abort = new AbortController()
     const body = h('div', { className: 'body' })
     let url = ''
@@ -1394,11 +1402,29 @@ export function showDrive(
     // 미리보기를 닫고 선택 메뉴와 같은 작업을 이 파일 하나에 합니다.
     const manage = (label: string, run: () => void, className = '') =>
       h('button', { className, disabled: offline || locked(), onclick: () => (close(), run()) }, label)
+    // 옆 파일: 사라진 것은 건너뜁니다.
+    const neighbor = (delta: number) => {
+      for (let i = order.indexOf(item.id) + delta; i >= 0 && i < order.length; i += delta) {
+        const next = items.get(order[i])
+        if (next && !next.trashed) return next
+      }
+    }
+    const step = (delta: number) => {
+      const next = neighbor(delta)
+      if (!next) return
+      dialog.close()
+      dialog.remove()
+      preview(next, order, delta)
+    }
+    const arrow = (delta: number, text: string, label: string) =>
+      h('button', { className: `step ${delta < 0 ? 'prev' : 'next'}`, 'aria-label': label, hidden: !neighbor(delta), onclick: () => step(delta) }, text)
+    const position = h('p', { className: 'position' }, order.length > 1 ? `${order.indexOf(item.id) + 1} / ${order.length}` : '')
     const dialog = h(
       'dialog',
-      { className: 'preview' },
+      { className: `preview${item.kind === 'image' || item.kind === 'video' ? ' viewer' : ''}${from ? (from > 0 ? ' from-right' : ' from-left') : ''}` },
       h('h2', {}, item.name),
-      body,
+      position,
+      h('div', { className: 'stage' }, body, arrow(-1, '‹', '이전 파일'), arrow(1, '›', '다음 파일')),
       item.note && item.kind !== 'note' ? h('p', { className: 'caption' }, item.note) : null,
       h(
         'div',
@@ -1415,11 +1441,39 @@ export function showDrive(
       ),
     )
     dialog.onclose = () => {
+      document.removeEventListener('keydown', keys)
       abort.abort()
       const playing = body.querySelector('video')
       if (playing) (playing.removeAttribute('src'), playing.load()) // 닫은 뒤에는 더 받지 않습니다.
-      if (url) URL.revokeObjectURL(url)
+      // 빨리 넘기면 그림을 읽는 중일 수 있어 잠깐 뒤에 지웁니다.
+      const old = url
+      if (old) setTimeout(() => URL.revokeObjectURL(old), 1000)
     }
+    // 버튼이 사라지면 초점이 창 밖으로 나가므로 문서에서 받습니다.
+    const keys = (e: KeyboardEvent) => {
+      // 영상·음악 위에서는 화살표가 앞뒤로 감기입니다. 위에 다른 창이 있으면 넘기지 않습니다.
+      const target = e.target as Element
+      if (!dialog.open || target.closest('video, audio, input, textarea') || target.closest('dialog:not(.preview)')) return
+      if (e.key === 'ArrowLeft') step(-1)
+      else if (e.key === 'ArrowRight') step(1)
+    }
+    document.addEventListener('keydown', keys)
+    let touch: { x: number; y: number } | null = null
+    dialog.addEventListener('touchstart', (e) => {
+      const t = e.touches[0]
+      const target = e.target as Element
+      const media = target.closest('video, audio')
+      // 글·PDF 는 옆으로 밀어 볼 수 있고, 영상 아래쪽은 재생 막대라서 넘기지 않습니다.
+      const taken = target.closest('pre, .pages') || (media && t.clientY > media.getBoundingClientRect().bottom - 70)
+      touch = e.touches.length === 1 && !taken ? { x: t.clientX, y: t.clientY } : null
+    }, { passive: true })
+    dialog.addEventListener('touchend', (e) => {
+      if (!touch) return
+      const dx = e.changedTouches[0].clientX - touch.x
+      const dy = e.changedTouches[0].clientY - touch.y
+      touch = null
+      if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 2) step(dx < 0 ? 1 : -1)
+    })
     const close = openDialog(dialog)
 
     const type = previewType(item)
