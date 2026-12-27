@@ -25,11 +25,11 @@ export function createClient({ apiId, apiHash }: ApiKeys): TelegramClient {
     apiId,
     apiHash,
     storage: STORAGE,
-    // 무료 계정의 기본값은 받기 연결 2개라 느립니다. 4개로 늘립니다(나머지는 기본값).
+    // 무료 계정의 기본값은 받기 연결 2개라 느립니다. 3개로 늘립니다(나머지는 기본값).
     network: {
       connectionCount: (kind, dcId, premium) =>
         kind === 'main' ? 0
-        : kind === 'download' ? (premium ? 8 : 4)
+        : kind === 'download' ? (premium ? 8 : 3)
         : kind === 'downloadSmall' ? 2
         : premium || (dcId !== 2 && dcId !== 4) ? 8 : 4,
     },
