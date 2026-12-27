@@ -1,4 +1,4 @@
-import { canStream, serveStreams, streamUrl } from './stream.ts'
+import { canStream, quiet, serveStreams, streamUrl } from './stream.ts'
 import { drag, type DragStart } from './drag.ts'
 import { ask, h, toast } from './dom.ts'
 import {
@@ -13,7 +13,7 @@ import {
   type Drive,
   type DriveItem,
   type Kind, GoneError, RejectedError } from './drive.ts'
-import { videoFrame } from './frame.ts'
+import { isDark, videoFrame } from './frame.ts'
 import { pickFolder } from './picker.ts'
 import { watchBack } from './back.ts'
 import { explain, retryDelay, showError } from './errors.ts'
@@ -160,37 +160,81 @@ export function showDrive(
     saveTimer = window.setTimeout(() => saveSnapshot(drive.account, [...items.values()]), 500)
   }
 
-  const thumbQueue: { el: HTMLElement; item: DriveItem }[] = []
+  type ThumbJob = { el: HTMLElement; item: DriveItem }
+  const thumbQueue: ThumbJob[] = []
+  const frameQueue: ThumbJob[] = [] // 장면을 직접 뽑아야 하는 영상. 오래 걸려서 따로, 하나씩 합니다.
   let thumbWorkers = 0
+  let framing = false
+  // 미리보기를 여는 동안에는 쉬어서, 보고 있는 것이 먼저 받아지게 합니다.
+  async function idle() {
+    while (document.querySelector('dialog.preview')) await new Promise((r) => setTimeout(r, 300))
+  }
+  function keepThumb(id: number, blob: Blob, save = !isDemo && !offline) {
+    if (save) saveThumb(id, blob)
+    if (!thumbs.has(id)) thumbs.set(id, URL.createObjectURL(blob))
+    showThumb(id)
+  }
+  // 직접 뽑은 장면은 표시해 둬서, 어두워도 다시 뽑지 않습니다.
+  const made = (frame: Blob) => new Blob([frame], { type: 'image/jpeg;made=1' })
+
   async function loadThumbs() {
     if (thumbWorkers >= 3) return
     thumbWorkers++
     for (let job = thumbQueue.shift(); job; job = thumbQueue.shift()) {
-      // 미리보기를 여는 동안에는 쉬어서, 보고 있는 것이 먼저 받아지게 합니다.
-      while (document.querySelector('dialog.preview')) await new Promise((r) => setTimeout(r, 300))
-      const { id } = job.item
+      await idle()
+      const { id, kind } = job.item
       if (!job.el.isConnected) continue
       try {
-        if (!thumbs.has(id)) {
-          // 전에 받은 썸네일이 있으면 다시 받지 않습니다.
-          const saved = isDemo ? undefined : await loadThumb(id)
-          let blob = saved ?? (await drive.thumbnail(job.item))
-          if (!blob && job.item.kind === 'video' && !offline) {
-            const part = await drive.head(job.item, HEAD_BYTES)
-            // 뽑지 못한 영상은 빈 값을 남겨 다시 받지 않습니다.
-            blob = part && ((await videoFrame(part)) ?? new Blob())
-          }
-          if (!blob) continue
-          if (!saved && !isDemo && !offline) saveThumb(id, blob)
-          if (!blob.size) continue
-          if (!thumbs.has(id)) thumbs.set(id, URL.createObjectURL(blob))
+        if (thumbs.has(id)) {
+          showThumb(id)
+          continue
         }
-        showThumb(id)
+        // 전에 받은 썸네일이 있으면 다시 받지 않습니다.
+        const saved = isDemo ? undefined : await loadThumb(id)
+        const video = kind === 'video'
+        if (saved?.size && (!video || saved.type.includes('made') || offline || !(await isDark(saved)))) {
+          keepThumb(id, saved, false)
+          continue
+        }
+        const given = await drive.thumbnail(job.item)
+        const dark = !!given && video && (await isDark(given))
+        if (given && !dark) keepThumb(id, given)
+        else if (video && !offline) {
+          if (given) keepThumb(id, given, false) // 뽑는 동안은 검은 것이라도
+          frameQueue.push(job)
+          loadFrames()
+        }
       } catch {
         // 미리보기가 없으면 종류 표시를 그대로 둡니다.
       }
     }
     thumbWorkers--
+  }
+
+  async function loadFrames() {
+    if (framing) return
+    framing = true
+    for (let job = frameQueue.shift(); job; job = frameQueue.shift()) {
+      await idle()
+      const { id } = job.item
+      if (!job.el.isConnected) continue
+      try {
+        let frame: Blob | null = null
+        if (drive.range && canStream()) {
+          quiet.add(id)
+          frame = await videoFrame(streamUrl(id)).finally(() => quiet.delete(id))
+        } else {
+          const part = await drive.head(job.item, HEAD_BYTES)
+          frame = part && (await videoFrame(part))
+        }
+        if (!frame) continue
+        thumbs.delete(id)
+        keepThumb(id, made(frame))
+      } catch {
+        // 다음에 화면에 보일 때 다시 해 봅니다.
+      }
+    }
+    framing = false
   }
   // 받는 사이 목록이 다시 그려졌을 수 있어 지금 화면의 칸을 찾습니다.
   function showThumb(id: number) {
@@ -201,10 +245,7 @@ export function showDrive(
   async function keepFrame(item: DriveItem, blob: Blob) {
     if (thumbs.has(item.id)) return
     const frame = await videoFrame(blob)
-    if (!frame) return
-    if (!isDemo) saveThumb(item.id, frame)
-    thumbs.set(item.id, URL.createObjectURL(frame))
-    showThumb(item.id)
+    if (frame) keepThumb(item.id, made(frame), !isDemo)
   }
   const observer = new IntersectionObserver((entries) => {
     for (const entry of entries) {

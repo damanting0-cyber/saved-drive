@@ -16,6 +16,8 @@ const KEEP = 48 // 24MB
 type Read = (id: number, start: number) => Promise<Piece | null>
 let read: Read | null = null
 const cache = new Map<string, Promise<Piece | null>>()
+/** 썸네일만 뽑는 중인 것은 미리 받지 않습니다. */
+export const quiet = new Set<number>()
 
 export const canStream = () => !!navigator.serviceWorker?.controller
 export const streamUrl = (id: number) => `./stream/${id}`
@@ -42,7 +44,7 @@ export function serveStreams(reader: Read) {
       if (type !== 'stream') return
       const at = start - (start % BLOCK)
       const piece = await block(id, at)
-      if (piece) for (let next = at + BLOCK; next <= at + AHEAD * BLOCK && next < piece.size; next += BLOCK) block(id, next)
+      if (piece && !quiet.has(id)) for (let next = at + BLOCK; next <= at + AHEAD * BLOCK && next < piece.size; next += BLOCK) block(id, next)
       e.ports[0]?.postMessage(piece && { ...piece, data: piece.data.slice(start - at) })
     })
     navigator.serviceWorker.startMessages()
