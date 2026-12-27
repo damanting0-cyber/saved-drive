@@ -363,3 +363,10 @@ dialog.settings::backdrop { -webkit-backdrop-filter: none; backdrop-filter: none
 .add-menu button { border-radius: 999px; padding-inline: 18px; }
 header input[type='search'] { border-radius: 999px; padding-inline: 16px; }
 .settings .sheet-head { background: transparent; -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
+
+/* 위치와 정렬·보기를 한 줄에 둬서 목록 위 빈 공간을 줄입니다. */
+.toolbar { display: flex; align-items: center; gap: 8px; margin: 8px -4px 0; padding: 6px 4px; }
+.location { flex: 1; }
+.controls { flex: none; }
+.legend { gap: 2px; margin-top: 6px; }
+.status { margin: 4px 4px; font-size: 0.875rem; }
