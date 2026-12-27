@@ -184,3 +184,22 @@ test('영상 조각은 512KB 구간 안에서 요청한 곳부터 돌려준다',
   assert.equal((await drive.range!(item, 2 * MB)).length, 10)
   assert.deepEqual(asked, [[1.5 * MB, 2 * MB], [2 * MB, 2 * MB + 10]])
 })
+
+test('미리보기 메시지는 목록에 없고, 원본을 지우면 함께 지운다', async () => {
+  const media = { type: 'document', fileName: 'a.jpg', fileSize: 1, mimeType: 'image/jpeg' }
+  const deleted: number[][] = []
+  const client = {
+    getMe: async () => ({ displayName: 'x', isPremium: false }),
+    async *iterHistory() {
+      yield { id: 9, text: '🔍 미리보기 8', entities: [], media, forward: null, date: new Date(0) }
+      yield { id: 8, text: '🔍 미리보기', entities: [], media, forward: null, date: new Date(0) }
+    },
+    deleteMessagesById: async (_: string, ids: number[]) => void deleted.push(ids),
+  }
+  const drive = await openDrive(client as never)
+  const items: DriveItem[] = []
+  await drive.list((b) => items.push(...b), new AbortController().signal)
+  assert.deepEqual(items.map((i) => [i.id, i.preview]), [[9, 8]])
+  await drive.remove(items)
+  assert.deepEqual(deleted, [[9, 8]])
+})

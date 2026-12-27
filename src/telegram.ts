@@ -8,7 +8,8 @@ import {
   type Account,
   type Drive,
   type DriveItem,
-  type TransferOptions, GoneError, RejectedError } from './drive.ts'
+  type TransferOptions, GoneError, RejectedError, PREVIEW_LINE } from './drive.ts'
+import { makePreview } from './preview.ts'
 import { videoFrame } from './frame.ts'
 
 const STORAGE = 'saved-drive-session'
@@ -108,12 +109,14 @@ class TelegramDrive implements Drive {
   private toItem(msg: Message): DriveItem | null {
     const media = msg.media
     const meta = parseCaption(msg.text)
+    if (media && msg.text === PREVIEW_LINE) return null // 미리보기용 메시지는 목록에 넣지 않습니다.
     const base = {
       id: msg.id,
       folder: meta.folder,
       note: meta.note,
       date: msg.date.getTime(),
       forwarded: msg.forward !== null,
+      ...(meta.preview && { preview: meta.preview }),
       ...(meta.trashed && { trashed: true }),
       editable: true,
     }
@@ -225,19 +228,56 @@ class TelegramDrive implements Drive {
     return item
   }
 
-  async upload(file: File, folder: string, { onProgress, signal }: TransferOptions): Promise<DriveItem> {
-    const caption = formatCaption('', folder, '')
+  async upload(file: File, folder: string, { onProgress, onPreview, signal }: TransferOptions): Promise<DriveItem> {
     // 원본 그대로 보관하려고 사진·영상도 모두 '파일'로 올립니다.
     // 형식을 모르는 파일은 라이브러리가 빈 형식으로 보내므로 미리 채웁니다.
     const source = file.type ? file : new File([file], file.name, { type: mimeOf('', file.name) })
-    const frame = source.type.startsWith('video/') ? await videoFrame(source) : null
-    const thumb = frame ? new Uint8Array(await frame.arrayBuffer()) : undefined
+    const preview = await this.uploadPreview(source, signal, onPreview)
+    try {
+      const caption = formatCaption('', folder, '', false, preview)
+      const frame = source.type.startsWith('video/') ? await videoFrame(source) : null
+      const thumb = frame ? new Uint8Array(await frame.arrayBuffer()) : undefined
+      signal.throwIfAborted()
+      const media = InputMedia.document(source, { fileName: file.name, caption, thumb })
+      const msg = await this.client.sendMedia('me', media, { progressCallback: onProgress, abortSignal: signal })
+      const item = this.toItem(msg)
+      if (!item) throw new Error('업로드한 파일을 읽지 못했습니다.')
+      return item
+    } catch (e) {
+      // 원본을 못 올렸으면 미리보기만 남지 않게 지웁니다.
+      if (preview) await this.client.deleteMessagesById('me', [preview]).catch(() => {})
+      throw e
+    }
+  }
+
+  /** 미리보기를 먼저 올리고 그 메시지 번호를 돌려줍니다. 실패해도 원본은 올립니다. */
+  private async uploadPreview(source: File, signal: AbortSignal, report?: (done: number, total: number) => void) {
+    // 만드는 것이 앞 절반, 올리는 것이 뒤 절반
+    const small = await makePreview(source, signal, (d, t) => report?.(d / 2, t))
     signal.throwIfAborted()
-    const media = InputMedia.document(source, { fileName: file.name, caption, thumb })
-    const msg = await this.client.sendMedia('me', media, { progressCallback: onProgress, abortSignal: signal })
-    const item = this.toItem(msg)
-    if (!item) throw new Error('업로드한 파일을 읽지 못했습니다.')
-    return item
+    if (!small) return undefined
+    try {
+      const media = InputMedia.document(small, { fileName: small.name, caption: PREVIEW_LINE })
+      const msg = await this.client.sendMedia('me', media, {
+        progressCallback: (d, t) => report?.((1 + d / (t || 1)) / 2, 1),
+        abortSignal: signal,
+      })
+      report?.(1, 1)
+      return msg.id
+    } catch (e) {
+      signal.throwIfAborted()
+      return undefined
+    }
+  }
+
+  async preview(item: DriveItem): Promise<Blob | null> {
+    if (!item.preview) return null
+    const [msg] = await this.client.getMessages('me', [item.preview])
+    const file = msg && this.fileOf(msg)
+    if (!file) return null
+    const bytes = await this.client.downloadAsBuffer(file)
+    const mime = 'mimeType' in file ? file.mimeType : 'image/jpeg'
+    return new Blob([bytes as BlobPart], { type: mime })
   }
 
   /** start 부터 그 512KB 구간 끝까지. 영상을 필요한 부분만 받아 재생할 때 씁니다. */
@@ -316,7 +356,7 @@ class TelegramDrive implements Drive {
     const old = parseCaption(msg.text)
     const folder = changes.folder ?? old.folder
     const name = changes.name === undefined ? old.name : cleanName(changes.name)
-    const text = formatCaption(old.note, folder, name, changes.trashed ?? old.trashed)
+    const text = formatCaption(old.note, folder, name, changes.trashed ?? old.trashed, old.preview)
     // 바뀐 것이 없으면 텔레그램이 수정을 거절하므로 그대로 둡니다.
     if (text === msg.text) return item
     const isNote = this.fileOf(msg) === null
@@ -346,7 +386,7 @@ class TelegramDrive implements Drive {
   }
 
   async remove(items: DriveItem[]): Promise<void> {
-    const ids = items.map((i) => i.id)
+    const ids = items.flatMap((i) => (i.preview ? [i.id, i.preview] : [i.id])) // 미리보기도 함께
     for (let i = 0; i < ids.length; i += 100) {
       await this.client.deleteMessagesById('me', ids.slice(i, i + 100))
     }

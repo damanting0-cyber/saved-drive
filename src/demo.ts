@@ -48,7 +48,9 @@ export function createDemoDrive(): Drive {
         mime: 'text/plain', forwarded: false, editable: true, marker: true,
       }
     },
-    async upload(file, folder, { onProgress, signal }: TransferOptions) {
+    async upload(file, folder, { onProgress, onPreview, signal }: TransferOptions) {
+      // 체험에서도 미리보기 게이지가 어떻게 보이는지 보여줍니다.
+      if (/^(image|video)\//.test(file.type)) onPreview?.(1, 1)
       for (let step = 1; step <= 5; step++) {
         await new Promise((r) => setTimeout(r, 60))
         signal.throwIfAborted()

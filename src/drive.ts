@@ -28,6 +28,7 @@ export interface DriveItem {
   mime: string
   forwarded: boolean // 전달받은 메시지는 수정 대신 복사본을 만듭니다
   editable: boolean // 스티커·원형 영상은 캡션을 달 수 없음
+  preview?: number // 함께 올려 둔 가벼운 미리보기 메시지
   trashed?: boolean // 휴지통에 있음. 메시지는 남아 있어 되돌릴 수 있습니다.
   marker?: boolean // 빈 폴더를 다른 기기에도 보이게 하는 '📁 경로' 메시지. 파일이 아닙니다.
 }
@@ -40,6 +41,8 @@ export interface Account {
 export interface TransferOptions {
   onProgress: (done: number, total: number) => void
   signal: AbortSignal
+  /** 올리기 전에 만드는 미리보기의 진행. 원본과 따로 보여줍니다. */
+  onPreview?: (done: number, total: number) => void
 }
 
 export interface Drive {
@@ -47,6 +50,8 @@ export interface Drive {
   /** newerThan을 주면 그 메시지보다 새로운 것만 불러옵니다. */
   /** 영상을 조금씩 받아 재생할 때. 없으면 다 받아서 재생합니다. */
   range?(item: DriveItem, start: number): Promise<Uint8Array>
+  /** 함께 올려 둔 가벼운 미리보기. 없으면 null */
+  preview?(item: DriveItem): Promise<Blob | null>
   list(
     onBatch: (items: DriveItem[]) => void,
     signal: AbortSignal,
@@ -81,28 +86,34 @@ export function cleanName(name: string): string {
 }
 
 const TRASH_LINE = '🗑 휴지통'
+/** 미리보기 메시지의 설명. 원본의 설명에는 뒤에 그 메시지 번호를 붙입니다. 목록에는 안 보입니다. */
+export const PREVIEW_LINE = '🔍 미리보기'
 
-export function parseCaption(text: string): { note: string; folder: string; name: string; trashed?: boolean } {
+export function parseCaption(text: string): { note: string; folder: string; name: string; trashed?: boolean; preview?: number } {
   const lines = text.split('\n')
   let folder = ''
   let name = ''
   let trashed = false
+  let preview = 0
   while (lines.length) {
     const last = lines[lines.length - 1]
+    const linked = last.startsWith(`${PREVIEW_LINE} `) ? Number(last.slice(PREVIEW_LINE.length + 1)) : 0
     if (!trashed && last === TRASH_LINE) trashed = true
+    else if (!preview && linked > 0) preview = linked
     else if (!folder && last.startsWith(FOLDER_TAG)) folder = cleanFolder(last.slice(FOLDER_TAG.length))
     else if (!name && last.startsWith(NAME_TAG)) name = cleanName(last.slice(NAME_TAG.length))
     else break
     lines.pop()
   }
-  return { note: lines.join('\n'), folder, name, ...(trashed && { trashed }) }
+  return { note: lines.join('\n'), folder, name, ...(trashed && { trashed }), ...(preview && { preview }) }
 }
 
-export function formatCaption(note: string, folder: string, name: string, trashed = false): string {
+export function formatCaption(note: string, folder: string, name: string, trashed = false, preview?: number): string {
   const tags = []
   if (name) tags.push(NAME_TAG + name)
   if (folder) tags.push(FOLDER_TAG + folder)
   if (trashed) tags.push(TRASH_LINE)
+  if (preview) tags.push(`${PREVIEW_LINE} ${preview}`)
   return [note, ...tags].filter(Boolean).join('\n')
 }
 

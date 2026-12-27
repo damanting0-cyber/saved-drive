@@ -96,3 +96,8 @@ test('속도와 남은 시간은 최근 흐름으로 계산한다', () => {
   time = 14000
   assert.equal(meter(50, 100)!.rate > 2, true)
 })
+
+test('미리보기 번호는 폴더를 바꿔도 남는다', () => {
+  const text = formatCaption('설명', '업무', '', false, 42)
+  assert.deepEqual(parseCaption(text), { note: '설명', folder: '업무', name: '', preview: 42 })
+})

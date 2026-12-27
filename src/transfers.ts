@@ -78,8 +78,19 @@ export function createTransfers() {
         abort.signal.throwIfAborted()
         status.textContent = '전송 중'
         const meter = createMeter()
+        let preview: HTMLProgressElement | null = null
+        const label = h('small', {}, '미리보기 만드는 중')
         const finish = await run({
           signal: abort.signal,
+          onPreview: (done, total) => {
+            if (!preview) {
+              preview = h('progress', { max: 1, value: 0, className: 'pre', 'aria-label': '미리보기 올리기' })
+              bar.before(label, preview)
+              status.textContent = '원본 대기 중'
+            }
+            preview.value = total ? done / total : 0
+            label.textContent = preview.value >= 1 ? '미리보기 올림' : preview.value >= 0.5 ? '미리보기 올리는 중' : '미리보기 만드는 중'
+          },
           onProgress: (done, total) => {
             bar.value = total ? done / total : 0
             const speed = meter(done, total)

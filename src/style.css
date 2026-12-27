@@ -438,3 +438,7 @@ html { touch-action: pan-x pan-y; }
 .jobs .transfers { position: static; width: auto; max-height: none; border: 0; background: none; box-shadow: none; translate: none; animation: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
 .jobs .transfers ul { padding: 0; }
 .jobs .sheet-head { background: transparent; }
+
+/* 미리보기 올리기는 원본과 따로, 가늘게 */
+.transfers progress.pre { height: 4px; margin-bottom: 8px; }
+.transfers progress.pre + progress { margin-top: 2px; }

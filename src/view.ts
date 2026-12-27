@@ -1450,7 +1450,10 @@ export function showDrive(
         if (saved || item.size <= QUICK_SKIP) return run()
       }
       body.replaceChildren('불러오는 중…')
+      // 함께 올려 둔 가벼운 미리보기가 있으면 그것부터 보여줍니다.
+      const light = !offline && item.preview && drive.preview ? await drive.preview(item).catch(() => null) : null
       const small =
+        light ??
         (offline ? null : await drive.thumbnail(item, true).catch(() => null)) ??
         (isDemo ? undefined : await loadThumb(item.id).then((b) => (b?.size ? b : undefined)))
       if (abort.signal.aborted) return
@@ -1473,7 +1476,12 @@ export function showDrive(
         : type === 'video' ? `▶ 영상 재생 (${size})`
         : `원본 보기 (${size})`,
       )
-      body.replaceChildren(h('img', { className: 'low', src: url, alt: item.name }), full)
+      body.replaceChildren(
+        light?.type.startsWith('video/')
+          ? h('video', { className: 'low', src: url, autoplay: true, muted: true, loop: true, playsInline: true, controls: true })
+          : h('img', { className: 'low', src: url, alt: item.name }),
+        full,
+      )
     }
     if (type === 'image' || type === 'video') quick()
     else run()
