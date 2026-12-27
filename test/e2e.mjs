@@ -54,6 +54,40 @@ try {
   await row('생활').click()
   assert.equal(await page.locator('.files.selecting').count(), 0)
 
+  // 고른 것을 다시 꾹 누르고 끌면 폴더 위에서 들어가지고, 놓은 곳으로 옮겨짐
+  const center = async (locator) => {
+    const b = await locator.boundingBox()
+    return [b.x + b.width / 2, b.y + b.height / 2]
+  }
+  const dragTo = async (from, to, wait) => {
+    await page.mouse.move(...(await center(from)))
+    await page.mouse.down()
+    await page.waitForTimeout(600)
+    await page.mouse.move(...(await center(to)), { steps: 5 })
+    await page.waitForTimeout(wait)
+  }
+  assert.equal(await page.locator('.crumbs').isVisible(), false) // 처음에는 위치 표시가 없음
+  await row('업무').click({ delay: 700 })
+  // 선택 중 폴더 그림을 누르면 들어감
+  await page.locator('.files li', { hasText: '생활' }).locator('.thumb').click()
+  await page.locator('.folder .name', { hasText: '메모' }).waitFor()
+  assert.equal(await page.locator('.files.selecting').count(), 0)
+  await page.locator('.crumbs').getByRole('button', { name: '전체' }).click()
+  await row('업무').click({ delay: 700 })
+  await dragTo(row('업무'), page.locator('.folder', { hasText: '생활' }), 1000)
+  await page.locator('.folder .name', { hasText: '메모' }).waitFor() // 생활 안으로 들어감
+  await page.mouse.up()
+  await page.getByText('1개를 ‘생활/메모’ 폴더로 옮겼습니다.').waitFor() // 놓은 자리의 폴더로
+  await page.locator('.folder', { hasText: '메모' }).getByRole('button').click()
+  await page.locator('.folder .name', { hasText: '업무' }).waitFor()
+  // 되돌려 놓기: 위치의 '전체' 위에 바로 놓음
+  await row('업무').click({ delay: 700 })
+  await dragTo(row('업무'), page.locator('.crumbs').getByRole('button', { name: '전체' }), 100)
+  await page.mouse.up()
+  await page.locator('.folder .name', { hasText: '업무' }).waitFor({ state: 'detached' })
+  await page.locator('.crumbs').getByRole('button', { name: '전체' }).click()
+  await page.locator('.folder .name', { hasText: '업무' }).waitFor()
+
   // 그래프를 눌러 종류 고르기: 폴더 구조는 그대로
   await page.locator('.bar span[data-kind=image]').click()
   assert.deepEqual(await page.locator('.files li .name').allInnerTexts(), ['사진'])

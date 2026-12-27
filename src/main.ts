@@ -69,3 +69,6 @@ async function start() {
 }
 
 start()
+
+// 화면 확대를 막습니다. 사파리는 viewport 설정만으로는 두 손가락 확대가 됩니다.
+document.addEventListener('gesturestart', (e) => e.preventDefault())

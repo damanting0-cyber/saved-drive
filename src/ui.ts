@@ -1,3 +1,4 @@
+import type { DragStart } from './drag.ts'
 // 팝업 메뉴, 설정 조각처럼 여러 곳에서 쓰는 화면 부품.
 import { h } from './dom.ts'
 
@@ -41,51 +42,68 @@ export function scrollFade<T extends HTMLElement>(el: T): T {
 }
 
 /**
- * 꾹 누르면(마우스는 오른쪽 클릭) 그 줄의 체크박스를 켭니다.
- * 고르는 중(.selecting)에는 줄을 누르면 열지 않고 고르거나 뺍니다.
+ * 꾹 누르면(마우스는 오른쪽 클릭도) 그 줄의 체크박스를 켭니다. 이미 고른 줄을 꾹 누르면 끌기를 시작합니다.
+ * 고르는 중(.selecting)에는 줄을 누르면 열지 않고 고르거나 뺍니다. 폴더 그림을 누르면 들어갑니다.
  */
-export function longPressSelect(list: HTMLElement) {
+export function longPressSelect(list: HTMLElement, grab: (start: DragStart) => void) {
   let timer = 0
   let held = false // 방금 꾹 눌렀으면 손을 뗄 때의 클릭은 무시합니다.
-  let start = { x: 0, y: 0 }
+  let press: DragStart | null = null
   const boxOf = (target: EventTarget | null) =>
     (target as Element).closest('li')?.querySelector<HTMLInputElement>('input[type=checkbox]')
-  const pick = (target: EventTarget | null) => {
-    const box = boxOf(target)
-    if (!box || box.disabled || box.checked) return
+  const pick = (box: HTMLInputElement) => {
+    if (box.disabled || box.checked) return
     box.click()
     navigator.vibrate?.(10)
   }
-  const cancel = () => clearTimeout(timer)
+  const cancel = () => (clearTimeout(timer), (press = null))
+  const hold = () => {
+    const start = press
+    cancel()
+    const box = start && boxOf(start.node)
+    if (!start || !box) return
+    held = true
+    if (box.checked && !box.disabled) {
+      navigator.vibrate?.(10)
+      grab(start)
+    } else pick(box)
+  }
+  let touching = false
   list.addEventListener('pointerdown', (e) => {
     cancel()
     held = false
-    if (e.button) return
-    start = { x: e.clientX, y: e.clientY }
-    timer = window.setTimeout(() => ((held = true), pick(e.target)), 450)
+    touching = e.pointerType !== 'mouse'
+    if (e.button || !e.target) return
+    press = { node: e.target, touch: touching, x: e.clientX, y: e.clientY }
+    timer = window.setTimeout(hold, 450)
   })
+  // 사파리는 누르기 시작할 때 걸어 둔 것이 있어야 끄는 중에 화면 밀기를 막을 수 있습니다.
+  list.addEventListener('touchstart', (e) => e.target!.addEventListener('touchmove', () => {}, { passive: false }), { passive: true })
   list.addEventListener('pointermove', (e) => {
-    if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 10) cancel()
+    if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10) cancel()
   })
   list.addEventListener('pointerup', cancel)
   list.addEventListener('pointercancel', cancel)
   list.addEventListener('contextmenu', (e) => {
-    if (!boxOf(e.target)) return
+    const box = boxOf(e.target)
+    if (!box) return
     e.preventDefault()
+    if (touching) return hold() // 안드로이드가 먼저 알려 주면 그때 처리합니다.
     cancel()
     held = true
-    pick(e.target)
+    pick(box)
   })
   list.addEventListener(
     'click',
     (e) => {
-      if ((e.target as Element).matches('input')) return
+      const target = e.target as Element
+      if (target.matches('input')) return
       const ignore = held && e.detail > 0
       held = false
-      if (!ignore && !list.classList.contains('selecting')) return
+      if (!ignore && (!list.classList.contains('selecting') || target.closest('li.folder .thumb'))) return
       e.preventDefault()
       e.stopPropagation()
-      if (!ignore) boxOf(e.target)?.click()
+      if (!ignore) boxOf(target)?.click()
     },
     true,
   )

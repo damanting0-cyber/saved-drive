@@ -1,3 +1,4 @@
+import { drag, type DragStart } from './drag.ts'
 import { ask, h, toast } from './dom.ts'
 import {
   childFolders,
@@ -128,6 +129,7 @@ export function showDrive(
   let loadFailed = false
   let retryAt = 0
   let retryTimer = 0
+  let waitUntil = 0 // 요청 제한으로 동기화를 잠시 멈춘 동안
   let saveTimer = 0
   let syncedAt = 0
   let fullSyncedAt = 0
@@ -208,7 +210,7 @@ export function showDrive(
   const actions = h('div', { className: 'actions' })
   scrollFade(crumbs)
   const list = h('ul', { className: 'files' })
-  longPressSelect(list)
+  longPressSelect(list, grab)
   const more = h('button', { className: 'more', hidden: true, onclick: () => ((limit += PAGE), render()) }, '더 보기')
   const status = h('p', { className: 'status', role: 'status' })
   const drop = h('div', { className: 'drop', hidden: true })
@@ -299,6 +301,13 @@ export function showDrive(
 
   function openSettings() {
     let close = () => {}
+    const sync = h('p', { className: 'sync-line', role: 'status' })
+    const tick = () => {
+      const left = Math.ceil((Math.max(waitUntil, loadFailed ? retryAt : 0) - Date.now()) / 1000)
+      sync.textContent = left > 0 ? `동기화 ${left}초 남음` : busy ? '동기화 중…' : loadFailed ? '동기화 대기 중' : '동기화 완료'
+    }
+    tick()
+    const ticking = window.setInterval(() => (sync.isConnected ? tick() : clearInterval(ticking)), 1000)
     const dialog = h(
       'dialog',
       { className: 'sheet settings', 'aria-label': '설정' },
@@ -308,6 +317,7 @@ export function showDrive(
         { className: 'refresh', onclick: () => (offline ? location.reload() : (close(), refresh())) },
         offline ? '다시 연결' : '새로고침',
       ),
+      offline || isDemo ? '' : sync,
       h('button', { className: 'refresh', onclick: () => (close(), openTrash()) }, `휴지통 (${trash().length}개)`),
       h(
         'section',
@@ -515,13 +525,15 @@ export function showDrive(
   function renderCrumbs() {
     const parts = folder ? folder.split('/') : []
     const go = (path: string) => () => openFolder(path)
-    crumbs.replaceChildren(h('button', { className: 'link', onclick: go('') }, '전체'))
+    crumbs.hidden = !folder // 처음 화면에는 위치를 적지 않습니다.
+    crumbs.replaceChildren(h('button', { className: 'link', 'data-path': '', onclick: go('') }, '전체'))
     parts.forEach((part, i) =>
-      crumbs.append('/', h('button', { className: 'link', onclick: go(parts.slice(0, i + 1).join('/')) }, part)),
+      crumbs.append('/', h('button', { className: 'link', 'data-path': parts.slice(0, i + 1).join('/'), onclick: go(parts.slice(0, i + 1).join('/')) }, part)),
     )
     crumbs.scrollLeft = crumbs.scrollWidth // 깊은 폴더는 끝(지금 위치)이 보이게
     fadeEdges(crumbs)
     backButton.hidden = !folder
+    backButton.dataset.path = parentOf(folder)
     folderMenu.hidden = !folder || offline
     folderMenu.disabled = busy
     viewButton.replaceChildren(icon(settings.view === 'grid' ? GRID : LIST))
@@ -596,7 +608,7 @@ export function showDrive(
     })
     const li = h(
       'li',
-      { className: selectedFolders.has(path) ? 'folder selected' : 'folder' },
+      { className: selectedFolders.has(path) ? 'folder selected' : 'folder', 'data-path': path },
       check,
       h(
         'button',
@@ -743,7 +755,7 @@ export function showDrive(
     const fresh = new Map<number, DriveItem>()
     try {
       // 파일이 많으면 중간에 제한이 걸립니다. 처음부터 다시 받지 않게 조용히 기다렸다 이어 받습니다.
-      await drive.list((batch) => batch.forEach((i) => fresh.set(i.id, i)), signal, 0, () => {})
+      await drive.list((batch) => batch.forEach((i) => fresh.set(i.id, i)), signal, 0, (seconds) => (waitUntil = Date.now() + seconds * 1000))
     } catch {
       return
     }
@@ -790,9 +802,8 @@ export function showDrive(
         status.textContent = cached.length ? loadingText : `저장된 메시지를 불러오는 중… ${seen.size}개`
         render()
       }, current.signal, 0, (seconds) => {
-        status.textContent = cached.length
-          ? `받아 둔 목록입니다. 바뀐 것은 ${seconds}초 뒤 이어서 확인합니다…`
-          : `텔레그램 요청 제한으로 ${seconds}초 뒤 이어서 받습니다…`
+        waitUntil = Date.now() + seconds * 1000 // 남은 시간은 설정에서 보여줍니다.
+        status.textContent = cached.length ? '' : `저장된 메시지를 불러오는 중… ${seen.size}개`
       })
       if (current.signal.aborted) return
       for (const id of before) if (!seen.has(id)) items.delete(id)
@@ -956,9 +967,37 @@ export function showDrive(
     if (!movable.length && !folders.length) return toast('스티커와 원형 영상은 옮길 수 없습니다.')
     const inSelected = (path: string) => folders.some((f) => inFolder(path, f))
     const to = await pickFolder(allFolders(), folder, inSelected)
-    if (to === null) return
+    if (to !== null) await moveTo(chosen, folders, to)
+  }
+
+  /** 고른 것을 꾹 눌러 끌면 따라옵니다. 폴더 위에 머물면 들어가고, 놓는 곳으로 옮깁니다. */
+  function grab(start: DragStart) {
+    if (busy) return toast('목록을 불러오는 중입니다. 끝난 뒤 다시 해 주세요.')
+    const chosen = chosenItems()
+    const folders = [...selectedFolders].filter((f) => ![...selectedFolders].some((p) => p !== f && inFolder(f, p)))
+    const origin = folder
+    const count = chosen.length + folders.length
+    drag(start, {
+      label: `${count}개 옮기기`,
+      allowed: (path) => !folders.some((f) => inFolder(path, f)),
+      open: (path) => path !== folder && openFolder(path),
+      drop: (path) => {
+        const to = path ?? folder
+        // 그 자리에 도로 놓았으면 아무것도 하지 않습니다.
+        if (path === null && to === origin) return
+        if (folders.some((f) => inFolder(to, f))) return toast('폴더를 자기 안으로는 옮길 수 없습니다.')
+        moveTo(chosen, folders, to)
+      },
+    })
+  }
+
+  async function moveTo(chosen: DriveItem[], folders: string[], to: string) {
+    const movable = chosen.filter((i) => i.editable)
+    if (!movable.length && !folders.length) return toast('스티커와 원형 영상은 옮길 수 없습니다.')
     if (!folders.length && movable.every((i) => i.folder === to)) return toast('이미 그 폴더에 있습니다.')
-    const moves = folders.map((from): [string, string] => [from, cleanFolder(`${to}/${from.split('/').pop()}`)])
+    const moves = folders
+      .map((from): [string, string] => [from, cleanFolder(`${to}/${from.split('/').pop()}`)])
+      .filter(([from, dest]) => from !== dest)
     if (!(await relocate(moves, movable, to, [], '이동'))) return
     const skipped = chosen.length - movable.length
     toast(`${movable.length + folders.length}개를 ‘${to || '최상위'}’ 폴더로 옮겼습니다.${skipped ? ` 스티커·원형 영상 ${skipped}개는 옮길 수 없습니다.` : ''}`)
