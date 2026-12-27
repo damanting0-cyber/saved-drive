@@ -155,9 +155,29 @@ export function showDrive(
   const trash = () => [...items.values()].filter((i) => i.trashed)
 
   function persist() {
-    if (isDemo || offline || !loaded || busy) return
-    clearTimeout(saveTimer)
-    saveTimer = window.setTimeout(() => saveSnapshot(drive.account, [...items.values()]), 500)
+    // 받는 도중에도 저장합니다. 끝날 때까지 미루면, 그전에 새로고침했을 때 예전 목록으로 돌아갑니다.
+    if (isDemo || offline || (!loaded && !cached.length) || saveTimer) return
+    saveTimer = window.setTimeout(() => {
+      saveTimer = 0
+      saveSnapshot(drive.account, [...items.values()])
+    }, 500)
+  }
+
+  /**
+   * 목록은 최신 것부터 옵니다. 이번 묶음까지의 범위에 있던 파일 중 안 보이는 것은 지워진 것이라,
+   * 끝까지 받기를 기다리지 않고 바로 뺍니다. 뺀 것이 있으면 true
+   */
+  function dropMissing(batch: DriveItem[], before: Set<number>, seen: { has(id: number): boolean }) {
+    if (!batch.length) return false
+    const oldest = Math.min(...batch.map((i) => i.id))
+    let dropped = false
+    for (const id of before) {
+      if (id < oldest || seen.has(id)) continue
+      before.delete(id)
+      selected.delete(id)
+      dropped = items.delete(id) || dropped
+    }
+    return dropped
   }
 
   type ThumbJob = { el: HTMLElement; item: DriveItem }
@@ -820,18 +840,23 @@ export function showDrive(
     const fresh = new Map<number, DriveItem>()
     try {
       // 파일이 많으면 중간에 제한이 걸립니다. 처음부터 다시 받지 않게 조용히 기다렸다 이어 받습니다.
-      await drive.list((batch) => batch.forEach((i) => fresh.set(i.id, i)), signal, 0, (seconds) => (waitUntil = Date.now() + seconds * 1000))
+      await drive.list((batch) => {
+        if (signal.aborted || busy) return
+        let changed = false
+        for (const item of batch) {
+          fresh.set(item.id, item)
+          if (JSON.stringify(items.get(item.id)) === JSON.stringify(item)) continue
+          items.set(item.id, item)
+          changed = true
+        }
+        if (dropMissing(batch, before, fresh) || changed) render()
+      }, signal, 0, (seconds) => (waitUntil = Date.now() + seconds * 1000))
     } catch {
       return
     }
     if (signal.aborted || busy) return
     if (!isDemo) localStorage.setItem(FULL_SYNCED, String(Date.now()))
     let changed = false
-    for (const [id, item] of fresh) {
-      if (JSON.stringify(items.get(id)) === JSON.stringify(item)) continue
-      items.set(id, item)
-      changed = true
-    }
     for (const id of before) {
       if (fresh.has(id)) continue
       items.delete(id)
@@ -864,6 +889,7 @@ export function showDrive(
           items.set(item.id, item)
           seen.add(item.id)
         }
+        dropMissing(batch, before, seen)
         status.textContent = cached.length ? loadingText : `저장된 메시지를 불러오는 중… ${seen.size}개`
         render()
       }, current.signal, 0, (seconds) => {
@@ -1463,12 +1489,14 @@ export function showDrive(
     try {
       await drive.logOut()
       clearTimeout(saveTimer)
+      saveTimer = -1 // 지운 뒤에 다시 저장하지 않게
       await clearOfflineData()
       localStorage.removeItem(DRAFTS)
       localStorage.removeItem(FULL_SYNCED)
       onFolder('')
       location.reload()
     } catch (e) {
+      saveTimer = 0
       toast(`로그아웃하지 못했습니다. ${explain(e)}`)
       refresh()
     }
