@@ -47,12 +47,15 @@ try {
   assert.equal(await page.locator('.files li').count(), 2)
   await page.locator('.legend').getByRole('button', { name: /^사진/ }).click()
 
+  await page.getByRole('button', { name: '검색 열기' }).click()
   await page.getByRole('searchbox').fill('계약서')
   assert.equal(await page.locator('.files li').count(), 1)
-  await page.getByRole('searchbox').fill('')
+  await page.getByRole('button', { name: '검색어 지우기' }).isVisible()
+  await page.getByRole('button', { name: '검색 열기' }).click() // 다시 누르면 닫힘
+  await page.getByRole('searchbox').waitFor({ state: 'hidden' })
 
   await page.locator('.folder', { hasText: '업무' }).getByRole('button').click()
-  await page.getByRole('button', { name: '폴더 작업' }).click()
+  await page.getByRole('button', { name: '더보기' }).click()
   await page.getByText('폴더 이름 바꾸기', { exact: true }).click()
   await page.locator('dialog input').fill('회사')
   await page.getByRole('button', { name: '바꾸기', exact: true }).click()
@@ -70,16 +73,15 @@ try {
   assert.equal(await page.getByLabel('백업_노트북.zip 선택').count(), 0)
 
   // 정렬은 사이트 안의 팝업으로
-  await page.getByRole('button', { name: '최신순' }).click()
+  await page.getByRole('button', { name: '더보기' }).click()
   await page.getByRole('menuitemradio', { name: '이름순' }).click()
-  await page.getByRole('button', { name: '이름순' }).waitFor()
   assert.equal(await page.locator('select').count(), 0)
   await page.locator('.menu').waitFor({ state: 'detached' })
 
   // 다시 누르면 닫힘
-  await page.locator('.sort').click()
-  await page.locator('.menu').waitFor()
-  await page.locator('.sort').click()
+  await page.getByRole('button', { name: '더보기' }).click()
+  await page.getByRole('menuitemradio', { name: '이름순', checked: true }).waitFor()
+  await page.getByRole('button', { name: '더보기' }).click()
   await page.locator('.menu').waitFor({ state: 'detached' })
 
   // 이름을 바꿔도 확장자는 유지
@@ -129,7 +131,8 @@ try {
 
   // 새 폴더 만들기: 파일 개수는 그대로, 지우면 사라짐
   const total = await page.locator('.total span').innerText()
-  await page.getByRole('button', { name: '새 폴더' }).click()
+  await page.getByRole('button', { name: '추가' }).click()
+  await page.getByRole('menuitem', { name: '새 폴더' }).click()
   await page.locator('dialog.ask input').fill('빈폴더')
   await page.getByRole('button', { name: '만들기' }).click()
   await page.getByLabel('빈폴더 폴더 선택').check()
@@ -190,7 +193,8 @@ try {
   // 검색에 폴더도 나오고, ✕를 누르면 원래 목록으로
   const names = () => page.locator('.files .name').allInnerTexts()
   const before = await names()
-  await page.getByLabel('검색', { exact: true }).fill('여행')
+  await page.getByRole('button', { name: '검색 열기' }).click()
+  await page.getByRole('searchbox').fill('여행')
   await page.getByLabel('여행 폴더 선택').waitFor()
   await page.getByRole('button', { name: '검색어 지우기' }).click()
   assert.deepEqual(await names(), before)
@@ -244,12 +248,13 @@ try {
   const keys = await typing.newPage()
   await keys.goto('http://localhost:4178/')
   await keys.getByText('계정 없이 먼저 둘러보기').click()
-  await keys.getByRole('button', { name: '새 폴더' }).click()
+  await keys.getByRole('button', { name: '추가' }).click()
+  await keys.getByRole('menuitem', { name: '새 폴더' }).click()
   const below = () => keys.locator('dialog').evaluate((d) => document.documentElement.clientHeight - d.getBoundingClientRect().bottom)
   await keys.evaluate(() => ((window.kb = 320), window.visualViewport.dispatchEvent(new Event('resize'))))
   await keys.waitForTimeout(700)
   assert.ok((await below()) >= 320, `창이 키보드에 가림: ${await below()}`)
-  assert.match(await keys.locator('.drive main > .toolbar').evaluate((e) => getComputedStyle(e).filter), /blur/)
+  assert.match(await keys.locator('.drive > header').evaluate((e) => getComputedStyle(e).filter), /blur/)
   await keys.evaluate(() => ((window.kb = 0), window.visualViewport.dispatchEvent(new Event('resize'))))
   await keys.waitForTimeout(700)
   assert.ok((await below()) < 320)

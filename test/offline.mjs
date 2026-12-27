@@ -46,7 +46,7 @@ try {
   await context.setOffline(true)
   await page.reload()
   await page.getByText('오프라인입니다.').waitFor()
-  assert.equal(await page.getByRole('button', { name: '업로드' }).isDisabled(), true)
+  assert.equal(await page.getByRole('button', { name: '추가' }).isDisabled(), true)
   await page.getByText('비행기 안 메모').click()
   await page.getByText('오프라인 본문').waitFor()
   await page.getByRole('button', { name: '닫기' }).click()

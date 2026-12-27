@@ -81,9 +81,10 @@ input:not([type='checkbox']) {
 .qr { min-height: 220px; display: grid; place-items: center; color: var(--dim); }
 .qr img { width: 220px; image-rendering: pixelated; }
 
-.drive header { display: flex; gap: 12px; align-items: center; padding: 12px 24px; background: var(--sheet); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 2; }
-.brand { font-size: 1.25rem; font-weight: 800; margin-right: 12px; white-space: nowrap; }
-.search { position: relative; display: flex; flex: 1; max-width: 420px; margin-right: auto; }
+.drive header { flex-wrap: wrap; display: flex; gap: 12px; align-items: center; padding: 12px 24px; background: var(--sheet); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 2; }
+.brand { font-size: 1.25rem; font-weight: 800; margin-right: auto; white-space: nowrap; }
+.search { position: relative; display: flex; order: 5; flex-basis: 100%; }
+.search[hidden] { display: none; }
 .search input { width: 100%; padding-right: 40px; }
 .search input::-webkit-search-cancel-button { display: none; }
 .search-clear { position: absolute; right: 4px; top: 50%; translate: 0 -50%; width: 32px; height: 32px; padding: 0; border: 0; background: none; color: var(--dim); }
@@ -105,11 +106,9 @@ input:not([type='checkbox']) {
 .legend i { width: 10px; height: 10px; border-radius: 3px; background: var(--c); }
 .legend small, .files small { color: var(--dim); font-variant-numeric: tabular-nums; }
 
-.toolbar { display: flex; gap: 8px; align-items: center; margin: 24px 0 8px; flex-wrap: wrap; }
 /* 현재 위치는 늘 한 줄(길면 옆으로 밀기), 버튼은 그 아래 같은 자리에 */
 .crumbs { display: flex; align-items: center; gap: 4px; flex-basis: 100%; min-width: 0; height: 36px; overflow-x: auto; white-space: nowrap; scrollbar-width: none; font-weight: 600; }
 .crumbs > * { flex: none; }
-.folder-menu { margin-left: auto; }
 .actions { position: fixed; left: 0; right: 0; margin: 0 auto; width: max-content; max-width: calc(100vw - 24px); bottom: calc(16px + env(safe-area-inset-bottom)); display: flex; gap: 14px; align-items: center; padding: 8px 8px 8px 14px; background: color-mix(in srgb, var(--tint) 82%, transparent); border: 1px solid var(--line); border-radius: 99px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.18); z-index: 3; }
 .dots { width: 40px; height: 40px; padding: 0; border-radius: 50%; font-size: 1.4rem; line-height: 1; font-weight: 800; }
 .action-list { display: grid; gap: 6px; }
@@ -169,7 +168,6 @@ dialog.preview { width: min(840px, calc(100vw - 32px)); }
   .login { grid-template-columns: 1fr; gap: 24px; align-content: start; padding: 20px; }
   .drive header { flex-wrap: wrap; padding: 10px 12px; }
   .brand { margin-right: auto; }
-  .search { order: 5; max-width: none; flex-basis: 100%; }
   .drive main { padding: 16px 12px 160px; }
   .files li { padding-left: 10px; }
   .files.grid li { padding: 0; }
@@ -226,7 +224,6 @@ input.switch:checked::before { translate: 20px 0; }
 .menu button:hover, .menu button:focus-visible { background: color-mix(in srgb, var(--blue) 14%, transparent); }
 .menu button[aria-checked='true'] { font-weight: 700; }
 .menu button[aria-checked='true']::after { content: '✓'; color: var(--blue); }
-.sort { min-width: 112px; }
 
 /* ── 블러 ── */
 .drive header { background: var(--glass); padding-top: max(12px, env(safe-area-inset-top)); }
@@ -313,8 +310,34 @@ body:has(.actions:not([hidden])) .toast { translate: -50% calc(-1 * var(--kb, 0p
 .progress progress { width: 100%; }
 .picker .sheet-head { background: none; }
 
-/* 업로드: 우측 하단에 떠 있는 + 버튼 */
-.fab { position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); width: 58px; height: 58px; padding: 0 0 4px; border-radius: 50%; font-size: 2rem; font-weight: 400; line-height: 1; box-shadow: 0 8px 24px rgb(0 0 0 / 0.25); z-index: 2; translate: 0 calc(-1 * var(--kb, 0px)); }
-.drive:has(.actions:not([hidden])) .fab { display: none; }
-.drive .transfers { bottom: calc(86px + env(safe-area-inset-bottom)); }
-.drive:has(.actions:not([hidden])) .transfers { bottom: calc(92px + env(safe-area-inset-bottom)); }
+
+/* ── 아래에 떠 있는 것들: 현재 위치, + 버튼, 그 위의 선택 막대·전송 목록·알림 ── */
+.content { margin-top: 20px; }
+.path, .add { position: fixed; bottom: calc(16px + env(safe-area-inset-bottom)); border: 1px solid var(--line); box-shadow: 0 8px 24px rgb(0 0 0 / 0.2); -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6); translate: 0 calc(-1 * var(--kb, 0px)); }
+.path { right: 84px; bottom: calc(21px + env(safe-area-inset-bottom)); flex-basis: auto; height: 48px; max-width: calc(100vw - 100px); padding: 0 16px; border-radius: 99px; background: var(--glass); z-index: 2; }
+.add { right: 16px; width: 58px; height: 58px; overflow: hidden; border-radius: 29px; background: color-mix(in srgb, var(--accent) 80%, transparent); z-index: 4; transition: width 0.35s var(--spring), height 0.35s var(--spring), border-radius 0.35s var(--ease), background 0.25s; }
+.add.open { width: 200px; height: 118px; border-radius: 20px; background: var(--glass); }
+.add-toggle { position: absolute; inset: 0; width: 100%; padding: 0 0 4px; border: 0; border-radius: inherit; background: none; color: #fff; font-size: 2rem; line-height: 1; transition: opacity 0.2s; }
+.add.open .add-toggle { opacity: 0; pointer-events: none; }
+.add-menu { position: absolute; right: 0; bottom: 0; display: grid; width: 198px; padding: 6px; opacity: 0; transition: opacity 0.25s; }
+.add.open .add-menu { opacity: 1; }
+.add-menu button { height: 52px; border: 0; background: none; text-align: left; font-weight: 600; }
+.drive .actions, .drive .transfers, body:has(.drive) .toast { bottom: calc(86px + env(safe-area-inset-bottom)); }
+.drive:has(.actions:not([hidden])) .transfers, body:has(.drive .actions:not([hidden])) .toast { bottom: calc(148px + env(safe-area-inset-bottom)); }
+.no-blur .path, .no-blur .add.open { background: var(--sheet); }
+.no-blur .add:not(.open) { background: var(--accent); }
+.overflow { font-size: 1.4rem; font-weight: 800; line-height: 1; }
+:root:not(.no-blur) .path, :root:not(.no-blur) .add.open { background: color-mix(in srgb, var(--sheet) 68%, transparent); }
+
+/* 두 플로팅은 같은 높이 */
+.path { height: 58px; bottom: calc(16px + env(safe-area-inset-bottom)); }
+/* 펼칠 때 상자가 늘어나고 선택지가 차례로 떠오릅니다. */
+.add { transition: width 0.45s var(--spring), height 0.45s var(--spring), border-radius 0.45s var(--ease), background 0.3s var(--ease); }
+.add-toggle { transition: opacity 0.25s var(--ease), rotate 0.45s var(--spring); }
+.add.open .add-toggle { rotate: 135deg; }
+.add-menu { opacity: 1; visibility: hidden; transition: visibility 0.3s; }
+.add.open .add-menu { visibility: visible; }
+.add-menu button { opacity: 0; translate: 0 14px; scale: 0.94; transition: opacity 0.18s var(--ease), translate 0.18s var(--ease), scale 0.18s var(--ease); }
+.add.open .add-menu button { opacity: 1; translate: 0 0; scale: 1; transition: opacity 0.35s var(--ease) 0.12s, translate 0.45s var(--spring) 0.12s, scale 0.45s var(--spring) 0.12s; }
+.add.open .add-menu button:first-child { transition-delay: 0.18s; }
+.gear:not([aria-label='설정']):hover svg { rotate: none; }

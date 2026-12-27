@@ -48,6 +48,7 @@ const SORTS: [Settings['sort'], string, string][] = [
   ['name', '이름순', '이름 거꾸로'],
   ['size', '큰 파일순', '작은 파일순'],
 ]
+const SEARCH = 'M15.5 14h-.8l-.3-.3a6.5 6.5 0 1 0-.7.7l.3.3v.8l5 5 1.5-1.5-5-5zm-6 0a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9z'
 const GEAR = 'M19.4 13a7.8 7.8 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-1.7-1L15 3.5h-4l-.4 2.5a7.6 7.6 0 0 0-1.7 1l-2.4-1-2 3.4 2 1.6a7.8 7.8 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 0 0 1.7 1l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 1.7-1l2.4 1 2-3.4zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z'
 
 function icon(path: string): SVGSVGElement {
@@ -184,44 +185,62 @@ export function showDrive(
   const search = h('input', { type: 'search', placeholder: '이름이나 설명으로 검색', 'aria-label': '검색' })
   const picker = h('input', { type: 'file', multiple: true, hidden: true })
   const shelf = h('section', { className: 'shelf', 'aria-label': '종류별 용량' })
-  const crumbs = h('nav', { className: 'crumbs', 'aria-label': '현재 폴더' })
+  const crumbs = h('nav', { className: 'crumbs path', 'aria-label': '현재 폴더' })
   const actions = h('div', { className: 'actions' })
-  // 폴더 안에서도 위쪽 배치가 바뀌지 않게, 폴더 작업은 ⋯ 메뉴에 모읍니다.
-  const folderMenu: HTMLButtonElement = h('button', {
-    className: 'dots folder-menu',
-    'aria-label': '폴더 작업',
-    'aria-haspopup': 'menu',
-    'aria-expanded': 'false',
-    hidden: true,
-    onclick: () =>
-      popupMenu(folderMenu, '폴더', [['rename', '폴더 이름 바꾸기'], ['delete', '폴더 삭제']], '', (value) =>
-        value === 'rename' ? renameFolder(folder) : removeFolder(),
-      ),
-  }, '⋯')
   const list = h('ul', { className: 'files' })
   const more = h('button', { className: 'more', hidden: true, onclick: () => ((limit += PAGE), render()) }, '더 보기')
   const status = h('p', { className: 'status', role: 'status' })
   const drop = h('div', { className: 'drop', hidden: true })
   const content_ = h('div', { className: 'content' }, status, list, more)
-  const sortLabel = () => SORTS.find(([key]) => key === settings.sort)![settings.reverse ? 2 : 1]
-  const sortButton = h('button', {
-    className: 'sort',
+  // 정렬과 폴더 작업은 ⋯ 메뉴에 모읍니다.
+  const overflow: HTMLButtonElement = h('button', {
+    className: 'gear overflow',
+    'aria-label': '더보기',
     'aria-haspopup': 'menu',
     'aria-expanded': 'false',
-    onclick: () =>
-      popupMenu(
-        sortButton,
-        '정렬',
-        SORTS.flatMap(([key, forward, back]): [string, string][] => [
-          [`${key}:`, forward],
-          [`${key}:r`, back],
-        ]),
-        `${settings.sort}:${settings.reverse ? 'r' : ''}`,
-        (value) => {
-          const [key, reverse] = value.split(':')
-          change({ sort: key as Settings['sort'], reverse: reverse === 'r' })
-        },
-      ),
+    onclick: () => {
+      const options = SORTS.flatMap(([key, forward, back]): [string, string][] => [
+        [`${key}:`, forward],
+        [`${key}:r`, back],
+      ])
+      if (folder && !offline && !busy) options.push(['rename', '폴더 이름 바꾸기'], ['delete', '폴더 삭제'])
+      popupMenu(overflow, '정렬', options, `${settings.sort}:${settings.reverse ? 'r' : ''}`, (value) => {
+        if (value === 'rename') return void renameFolder(folder)
+        if (value === 'delete') return void removeFolder()
+        const [key, reverse] = value.split(':')
+        change({ sort: key as Settings['sort'], reverse: reverse === 'r' })
+      })
+    },
+  }, '⋯')
+
+  // + 버튼: 누르면 직사각형으로 펼쳐져 새 폴더와 파일 올리기를 고릅니다.
+  const addToggle: HTMLButtonElement = h('button', {
+    className: 'add-toggle',
+    'aria-label': '추가',
+    'aria-haspopup': 'menu',
+    'aria-expanded': 'false',
+    disabled: offline,
+    onclick: () => openAdd(true),
+  }, '+')
+  const addItem = (label: string, run: () => void) =>
+    h('button', { role: 'menuitem', onclick: () => (openAdd(false), run()) }, label)
+  const addMenu = h(
+    'div',
+    { className: 'add-menu', role: 'menu', 'aria-label': '추가', inert: true },
+    addItem('새 폴더', () => newFolder()),
+    addItem('파일 올리기', () => picker.click()),
+  )
+  const add = h('div', { className: 'add' }, addMenu, addToggle)
+  function openAdd(open: boolean) {
+    add.classList.toggle('open', open)
+    addMenu.inert = !open
+    addToggle.setAttribute('aria-expanded', String(open))
+  }
+  document.addEventListener('pointerdown', (e) => {
+    if (!add.contains(e.target as Node)) openAdd(false)
+  })
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') openAdd(false)
   })
 
   function change(patch: Partial<Settings>) {
@@ -274,10 +293,24 @@ export function showDrive(
   }
 
   const clearSearch = h('button', { className: 'search-clear', type: 'button', 'aria-label': '검색어 지우기', hidden: true }, '✕')
-  clearSearch.onclick = () => {
+  clearSearch.onclick = () => showSearch(false)
+  const searchBar = h('div', { className: 'search', hidden: true }, search, clearSearch)
+  const searchButton = h('button', {
+    className: 'gear',
+    'aria-label': '검색 열기',
+    'aria-expanded': 'false',
+    title: '검색',
+    onclick: () => showSearch(searchBar.hidden),
+  }, icon(SEARCH))
+  function showSearch(open: boolean) {
+    searchBar.hidden = !open
+    searchButton.setAttribute('aria-expanded', String(open))
+    // 아이폰은 누른 자리에서 바로 초점을 줘야 키보드가 올라옵니다.
+    if (open) return search.focus()
+    search.blur()
+    if (!search.value) return
     search.value = ''
     search.oninput!(new Event('input'))
-    search.blur()
   }
   search.oninput = () => {
     clearSearch.hidden = !search.value
@@ -300,8 +333,10 @@ export function showDrive(
         'header',
         {},
         h('strong', { className: 'brand' }, '저장함'),
-        h('div', { className: 'search' }, search, clearSearch),
+        overflow,
+        searchButton,
         h('button', { className: 'gear', 'aria-label': '설정', title: '설정', onclick: openSettings }, icon(GEAR)),
+        searchBar,
       ),
       isDemo
         ? h('p', { className: 'notice' }, '체험 모드입니다. 여기서 바꾼 내용은 텔레그램에 저장되지 않습니다.')
@@ -317,18 +352,11 @@ export function showDrive(
         'main',
         {},
         shelf,
-        h(
-          'div',
-          { className: 'toolbar' },
-          crumbs,
-          h('button', { disabled: offline, onclick: newFolder }, '새 폴더'),
-          sortButton,
-          folderMenu,
-        ),
         content_,
         actions,
       ),
-      h('button', { className: 'primary fab', 'aria-label': '업로드', title: '업로드', disabled: offline, onclick: () => picker.click() }, '+'),
+      crumbs,
+      add,
       picker,
       transfers.panel,
       drop,
@@ -406,8 +434,10 @@ export function showDrive(
     // 밖으로 나갈 때는 왼쪽에서, 안으로 들어갈 때는 오른쪽에서 들어옵니다.
     const from = path === folder ? 0 : inFolder(folder, path) ? -1 : 1
     folder = path
-    search.value = query = '' // 검색 결과에서 폴더를 열면 그 안을 보여줍니다.
+    // 검색 결과에서 폴더를 열면 검색을 끝내고 그 안을 보여줍니다.
+    query = search.value = ''
     clearSearch.hidden = true
+    showSearch(false)
     clearSelection()
     limit = PAGE
     render()
@@ -433,8 +463,6 @@ export function showDrive(
     parts.forEach((part, i) =>
       crumbs.append('/', h('button', { className: 'link', onclick: go(parts.slice(0, i + 1).join('/')) }, part)),
     )
-    folderMenu.hidden = !folder || offline
-    folderMenu.disabled = busy
     crumbs.scrollLeft = crumbs.scrollWidth // 깊은 폴더는 끝(지금 위치)이 보이게
   }
 
@@ -595,7 +623,6 @@ export function showDrive(
     onFolder(folder)
     renderShelf()
     renderCrumbs()
-    sortButton.textContent = sortLabel()
     list.classList.toggle('grid', settings.view === 'grid')
     const paths = shownFolders()
     // 없어진 폴더는 선택에서 뺍니다.
