@@ -21,7 +21,19 @@ export interface ApiKeys {
 }
 
 export function createClient({ apiId, apiHash }: ApiKeys): TelegramClient {
-  return new TelegramClient({ apiId, apiHash, storage: STORAGE })
+  return new TelegramClient({
+    apiId,
+    apiHash,
+    storage: STORAGE,
+    // 무료 계정의 기본값은 받기 연결 2개라 느립니다. 4개로 늘립니다(나머지는 기본값).
+    network: {
+      connectionCount: (kind, dcId, premium) =>
+        kind === 'main' ? 0
+        : kind === 'download' ? (premium ? 8 : 4)
+        : kind === 'downloadSmall' ? 2
+        : premium || (dcId !== 2 && dcId !== 4) ? 8 : 4,
+    },
+  })
 }
 
 export function isRpc(e: unknown, code: tl.RpcError['text']): boolean {
@@ -258,6 +270,7 @@ class TelegramDrive implements Drive {
       let wake: (() => void)[] = []
       const iterable = this.client.downloadAsIterable(file, {
         abortSignal: signal,
+        partSize: 512, // 기본(128KB)보다 크게 받아야 빠릅니다.
         offset: done, // 중간에 주소가 만료되면 받은 데서부터 잇습니다.
         // 디스크 쓰기가 느리면 받기를 잠시 멈춰 메모리가 불지 않게 합니다.
         throttle: (size) => {
