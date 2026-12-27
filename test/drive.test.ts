@@ -1,3 +1,4 @@
+import { explain } from '../src/errors.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { childFolders, cleanFolder, formatCaption, inFolder, keepExtension, kindFromMime, mimeOf, previewType, decodeText, normalizePhone, parseCaption } from '../src/drive.ts'
@@ -64,4 +65,10 @@ test('미리보기 방식을 형식과 확장자로 고른다', () => {
 test('UTF-8과 EUC-KR 글자 파일을 읽는다', () => {
   assert.equal(decodeText(new TextEncoder().encode('한글')), '한글')
   assert.equal(decodeText(new Uint8Array([0xc7, 0xd1, 0xb1, 0xdb])), '한글')
+})
+
+test('요청 제한 문구는 남은 시간을 보여준다', () => {
+  const error = { text: 'FLOOD_WAIT_%d', seconds: 75 }
+  assert.match(explain(error), /1분 15초/)
+  assert.match(explain({ text: 'FLOOD_WAIT_%d', seconds: 5 }), /5초/)
 })

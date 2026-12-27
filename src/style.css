@@ -107,7 +107,6 @@ input:not([type='checkbox']) {
 .legend small, .files small { color: var(--dim); font-variant-numeric: tabular-nums; }
 
 /* 현재 위치는 늘 한 줄(길면 옆으로 밀기), 버튼은 그 아래 같은 자리에 */
-.crumbs { display: flex; align-items: center; gap: 4px; flex-basis: 100%; min-width: 0; height: 36px; overflow-x: auto; white-space: nowrap; scrollbar-width: none; font-weight: 600; }
 .crumbs > * { flex: none; }
 .actions { position: fixed; left: 0; right: 0; margin: 0 auto; width: max-content; max-width: calc(100vw - 24px); bottom: calc(16px + env(safe-area-inset-bottom)); display: flex; gap: 14px; align-items: center; padding: 8px 8px 8px 14px; background: color-mix(in srgb, var(--tint) 82%, transparent); border: 1px solid var(--line); border-radius: 99px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.18); z-index: 3; }
 .dots { width: 40px; height: 40px; padding: 0; border-radius: 50%; font-size: 1.4rem; line-height: 1; font-weight: 800; }
@@ -312,9 +311,7 @@ body:has(.actions:not([hidden])) .toast { translate: -50% calc(-1 * var(--kb, 0p
 
 
 /* ── 아래에 떠 있는 것들: 현재 위치, + 버튼, 그 위의 선택 막대·전송 목록·알림 ── */
-.content { margin-top: 20px; }
-.path, .add { position: fixed; bottom: calc(16px + env(safe-area-inset-bottom)); border: 1px solid var(--line); box-shadow: 0 8px 24px rgb(0 0 0 / 0.2); -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6); translate: 0 calc(-1 * var(--kb, 0px)); }
-.path { right: 84px; bottom: calc(21px + env(safe-area-inset-bottom)); flex-basis: auto; height: 48px; max-width: calc(100vw - 100px); padding: 0 16px; border-radius: 99px; background: var(--glass); z-index: 2; }
+.add { position: fixed; bottom: calc(16px + env(safe-area-inset-bottom)); border: 1px solid var(--line); box-shadow: 0 8px 24px rgb(0 0 0 / 0.2); -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6); translate: 0 calc(-1 * var(--kb, 0px)); }
 .add { right: 16px; width: 58px; height: 58px; overflow: hidden; border-radius: 29px; background: color-mix(in srgb, var(--accent) 80%, transparent); z-index: 4; transition: width 0.35s var(--spring), height 0.35s var(--spring), border-radius 0.35s var(--ease), background 0.25s; }
 .add.open { width: 200px; height: 118px; border-radius: 20px; background: var(--glass); }
 .add-toggle { position: absolute; inset: 0; width: 100%; padding: 0 0 4px; border: 0; border-radius: inherit; background: none; color: #fff; font-size: 2rem; line-height: 1; transition: opacity 0.2s; }
@@ -324,13 +321,9 @@ body:has(.actions:not([hidden])) .toast { translate: -50% calc(-1 * var(--kb, 0p
 .add-menu button { height: 52px; border: 0; background: none; text-align: left; font-weight: 600; }
 .drive .actions, .drive .transfers, body:has(.drive) .toast { bottom: calc(86px + env(safe-area-inset-bottom)); }
 .drive:has(.actions:not([hidden])) .transfers, body:has(.drive .actions:not([hidden])) .toast { bottom: calc(148px + env(safe-area-inset-bottom)); }
-.no-blur .path, .no-blur .add.open { background: var(--sheet); }
 .no-blur .add:not(.open) { background: var(--accent); }
-.overflow { font-size: 1.4rem; font-weight: 800; line-height: 1; }
-:root:not(.no-blur) .path, :root:not(.no-blur) .add.open { background: color-mix(in srgb, var(--sheet) 68%, transparent); }
+:root:not(.no-blur) .add.open { background: color-mix(in srgb, var(--sheet) 68%, transparent); }
 
-/* 두 플로팅은 같은 높이 */
-.path { height: 58px; bottom: calc(16px + env(safe-area-inset-bottom)); }
 /* 펼칠 때 상자가 늘어나고 선택지가 차례로 떠오릅니다. */
 .add { transition: width 0.45s var(--spring), height 0.45s var(--spring), border-radius 0.45s var(--ease), background 0.3s var(--ease); }
 .add-toggle { transition: opacity 0.25s var(--ease), rotate 0.45s var(--spring); }
@@ -341,3 +334,20 @@ body:has(.actions:not([hidden])) .toast { translate: -50% calc(-1 * var(--kb, 0p
 .add.open .add-menu button { opacity: 1; translate: 0 0; scale: 1; transition: opacity 0.35s var(--ease) 0.12s, translate 0.45s var(--spring) 0.12s, scale 0.45s var(--spring) 0.12s; }
 .add.open .add-menu button:first-child { transition-delay: 0.18s; }
 .gear:not([aria-label='설정']):hover svg { rotate: none; }
+
+.no-blur .add.open { background: var(--sheet); }
+
+/* ── 파일 목록 위: 위치 한 줄, 정렬·보기 한 줄. 스크롤해도 머리글 아래에 붙어 있습니다. ── */
+.toolbar { display: grid; gap: 8px; position: sticky; top: var(--header, 60px); z-index: 1; margin: 16px -4px 4px; padding: 8px 4px; background: color-mix(in srgb, var(--paper) 88%, transparent); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
+.no-blur .toolbar { background: var(--paper); }
+.location { display: flex; align-items: center; gap: 8px; min-width: 0; height: 40px; }
+.crumbs { display: flex; align-items: center; gap: 4px; flex: 1; min-width: 0; height: 40px; overflow-x: auto; white-space: nowrap; scrollbar-width: none; font-weight: 600; }
+.controls { display: flex; justify-content: flex-end; gap: 8px; }
+.gear[hidden] { display: none; }
+.overflow { font-size: 1.4rem; font-weight: 800; line-height: 1; }
+.sort-panel { width: min(280px, calc(100vw - 16px)); padding: 12px 14px; gap: 4px; }
+
+/* 설정 창 뒤는 흐리게 하지 않습니다. */
+dialog.settings::backdrop { -webkit-backdrop-filter: none; backdrop-filter: none; }
+.menu .segmented button { justify-content: center; text-align: center; padding-inline: 4px; }
+.menu .segmented button::after { content: none; }

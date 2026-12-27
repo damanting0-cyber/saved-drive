@@ -12,14 +12,42 @@ const MESSAGES: [RegExp, string][] = [
   [/^MESSAGE_ID_INVALID/, '텔레그램에서 이미 지워진 메시지입니다.'],
 ]
 
+const left = (s: number) =>
+  s < 60 ? `${s}초` : s < 3600 ? `${Math.floor(s / 60)}분 ${s % 60}초` : `${Math.floor(s / 3600)}시간 ${Math.ceil((s % 3600) / 60)}분`
+
+/** 요청 제한이면 다시 할 수 있는 시각. 같은 오류는 늘 같은 시각입니다. */
+function deadline(e: unknown): number | null {
+  const error = e as { text?: unknown; seconds?: unknown; until?: number }
+  if (typeof error?.text !== 'string' || !error.text.startsWith('FLOOD_WAIT') || !Number(error.seconds)) return null
+  return (error.until ??= Date.now() + Number(error.seconds) * 1000)
+}
+
 export function explain(e: unknown): string {
   const code = (e as { text?: unknown })?.text
   if (typeof code === 'string' && code.startsWith('FLOOD_WAIT')) {
-    const seconds = Number((e as { seconds?: unknown }).seconds)
-    const wait = !seconds ? '잠시' : seconds < 60 ? `${seconds}초` : seconds < 5400 ? `약 ${Math.ceil(seconds / 60)}분` : `약 ${Math.ceil(seconds / 3600)}시간`
-    return `요청이 너무 잦습니다. ${wait} 뒤에 다시 시도해 주세요.`
+    const until = deadline(e)
+    const seconds = until ? Math.ceil((until - Date.now()) / 1000) : 0
+    if (until && seconds <= 0) return '이제 다시 시도할 수 있습니다.'
+    return `요청이 너무 잦습니다. ${until ? left(seconds) : '잠시'} 뒤에 다시 시도해 주세요.`
   }
   const known = typeof code === 'string' && MESSAGES.find(([pattern]) => pattern.test(code))
   if (known) return known[1]
   return e instanceof Error ? e.message : String(e)
+}
+
+/**
+ * 오류를 적고, 요청 제한이면 남은 시간을 1초마다 바꿔 씁니다.
+ * 그사이 다른 글이 적히거나 요소가 사라지면 멈춥니다. 시간이 다 되면 done을 부릅니다.
+ */
+export function showError(el: Element, e: unknown, wrap = (text: string) => text, done?: () => void) {
+  let shown = (el.textContent = wrap(explain(e)))
+  const until = deadline(e)
+  if (!until) return
+  const timer = setInterval(() => {
+    if (!el.isConnected || el.textContent !== shown) return clearInterval(timer)
+    shown = el.textContent = wrap(explain(e))
+    if (Date.now() < until) return
+    clearInterval(timer)
+    done?.()
+  }, 1000)
 }

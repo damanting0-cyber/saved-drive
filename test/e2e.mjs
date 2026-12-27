@@ -55,7 +55,7 @@ try {
   await page.getByRole('searchbox').waitFor({ state: 'hidden' })
 
   await page.locator('.folder', { hasText: '업무' }).getByRole('button').click()
-  await page.getByRole('button', { name: '더보기' }).click()
+  await page.getByRole('button', { name: '폴더 작업' }).click()
   await page.getByText('폴더 이름 바꾸기', { exact: true }).click()
   await page.locator('dialog input').fill('회사')
   await page.getByRole('button', { name: '바꾸기', exact: true }).click()
@@ -73,15 +73,16 @@ try {
   assert.equal(await page.getByLabel('백업_노트북.zip 선택').count(), 0)
 
   // 정렬은 사이트 안의 팝업으로
-  await page.getByRole('button', { name: '더보기' }).click()
-  await page.getByRole('menuitemradio', { name: '이름순' }).click()
+  await page.getByRole('button', { name: '정렬', exact: true }).click()
+  await page.getByRole('radio', { name: '이름순' }).click()
+  await page.getByRole('button', { name: '정렬', exact: true }).click()
   assert.equal(await page.locator('select').count(), 0)
   await page.locator('.menu').waitFor({ state: 'detached' })
 
   // 다시 누르면 닫힘
-  await page.getByRole('button', { name: '더보기' }).click()
-  await page.getByRole('menuitemradio', { name: '이름순', checked: true }).waitFor()
-  await page.getByRole('button', { name: '더보기' }).click()
+  await page.getByRole('button', { name: '정렬', exact: true }).click()
+  await page.getByRole('radio', { name: '이름순', checked: true }).waitFor()
+  await page.getByRole('button', { name: '정렬', exact: true }).click()
   await page.locator('.menu').waitFor({ state: 'detached' })
 
   // 이름을 바꿔도 확장자는 유지
@@ -217,6 +218,24 @@ try {
   await page.locator('dialog.preview').getByRole('button', { name: '삭제' }).click()
   await page.locator('dialog.ask').getByRole('button', { name: '삭제' }).click()
   await page.locator('.files .name', { hasText: '새이름.txt' }).waitFor({ state: 'detached' })
+
+  // 뒤로가기: 창을 먼저 닫고, 다음에 이전 폴더로
+  await page.locator('.folder', { hasText: '업무' }).or(page.locator('.folder', { hasText: '사진' })).first().getByRole('button').click()
+  await page.locator('button.back').waitFor()
+  await page.getByRole('button', { name: '설정' }).click()
+  await page.waitForTimeout(100)
+  await page.goBack()
+  await page.locator('dialog').waitFor({ state: 'detached' })
+  assert.equal(await page.locator('button.back').isVisible(), true)
+  await page.goBack()
+  await page.locator('button.back').waitFor({ state: 'hidden' })
+  // 창을 닫기 버튼으로 닫아도 기록이 쌓이지 않음
+  await page.locator('.folder').first().getByRole('button').click()
+  await page.getByRole('button', { name: '설정' }).click()
+  await page.getByRole('button', { name: '완료' }).click()
+  await page.waitForTimeout(700)
+  await page.getByRole('button', { name: '뒤로' }).click()
+  await page.locator('button.back').waitFor({ state: 'hidden' })
 
   const downloading = page.waitForEvent('download')
   await page.evaluate(() => delete window.showSaveFilePicker)

@@ -13,7 +13,8 @@ import {
 } from './drive.ts'
 import { videoFrame } from './frame.ts'
 import { pickFolder, progressDialog } from './picker.ts'
-import { explain } from './errors.ts'
+import { watchBack } from './back.ts'
+import { explain, showError } from './errors.ts'
 import {
   clearOfflineData,
   loadPhoto,
@@ -28,7 +29,7 @@ import {
 import { chooseTarget, savesByShare, share, shareable, toBlob } from './save.ts'
 import { applySettings, loadSettings, type Settings } from './settings.ts'
 import { createTransfers } from './transfers.ts'
-import { openDialog, popupMenu, segmented, toggle } from './ui.ts'
+import { openDialog, popover, popupMenu, segmented, toggle } from './ui.ts'
 
 const KINDS: Record<Kind, { label: string; badge: string }> = {
   image: { label: '사진', badge: '사진' },
@@ -38,6 +39,7 @@ const KINDS: Record<Kind, { label: string; badge: string }> = {
   note: { label: '메모', badge: '메모' },
 }
 const PAGE = 200
+const FULL_SYNC_EVERY = 10 * 60_000
 // 미리보기는 파일 전체를 메모리에 올리므로 크기를 제한합니다.
 const PREVIEW_LIMITS = { image: 200, video: 300, audio: 200, pdf: 100, text: 5 }
 const HEAD_BYTES = 3 * 1024 * 1024 // 썸네일 없는 영상에서 장면을 뽑으려고 받는 앞부분
@@ -49,6 +51,10 @@ const SORTS: [Settings['sort'], string, string][] = [
   ['size', '큰 파일순', '작은 파일순'],
 ]
 const SEARCH = 'M15.5 14h-.8l-.3-.3a6.5 6.5 0 1 0-.7.7l.3.3v.8l5 5 1.5-1.5-5-5zm-6 0a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9z'
+const BACK = 'M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z'
+const SORT = 'M3 6h11v2H3zm0 5h8v2H3zm0 5h5v2H3zM17 4h2v12.2l2.3-2.3 1.4 1.4L18 20l-4.7-4.7 1.4-1.4 2.3 2.3z'
+const LIST = 'M3 5h3v3H3zm5 .5h13v2H8zM3 10.5h3v3H3zm5 .5h13v2H8zM3 16h3v3H3zm5 .5h13v2H8z'
+const GRID = 'M4 4h7v7H4zm9 0h7v7h-7zM4 13h7v7H4zm9 0h7v7h-7z'
 const GEAR = 'M19.4 13a7.8 7.8 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-1.7-1L15 3.5h-4l-.4 2.5a7.6 7.6 0 0 0-1.7 1l-2.4-1-2 3.4 2 1.6a7.8 7.8 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 0 0 1.7 1l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 1.7-1l2.4 1 2-3.4zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z'
 
 function icon(path: string): SVGSVGElement {
@@ -185,33 +191,59 @@ export function showDrive(
   const search = h('input', { type: 'search', placeholder: '이름이나 설명으로 검색', 'aria-label': '검색' })
   const picker = h('input', { type: 'file', multiple: true, hidden: true })
   const shelf = h('section', { className: 'shelf', 'aria-label': '종류별 용량' })
-  const crumbs = h('nav', { className: 'crumbs path', 'aria-label': '현재 폴더' })
+  const crumbs = h('nav', { className: 'crumbs', 'aria-label': '현재 폴더' })
   const actions = h('div', { className: 'actions' })
   const list = h('ul', { className: 'files' })
   const more = h('button', { className: 'more', hidden: true, onclick: () => ((limit += PAGE), render()) }, '더 보기')
   const status = h('p', { className: 'status', role: 'status' })
   const drop = h('div', { className: 'drop', hidden: true })
   const content_ = h('div', { className: 'content' }, status, list, more)
-  // 정렬과 폴더 작업은 ⋯ 메뉴에 모읍니다.
-  const overflow: HTMLButtonElement = h('button', {
+  // 파일 목록 위 두 줄: 현재 위치, 그리고 정렬·보기 방식
+  const backButton: HTMLButtonElement = h('button', { className: 'gear back', 'aria-label': '뒤로', hidden: true, onclick: goBack }, icon(BACK))
+  const folderMenu: HTMLButtonElement = h('button', {
     className: 'gear overflow',
-    'aria-label': '더보기',
+    'aria-label': '폴더 작업',
     'aria-haspopup': 'menu',
     'aria-expanded': 'false',
-    onclick: () => {
-      const options = SORTS.flatMap(([key, forward, back]): [string, string][] => [
-        [`${key}:`, forward],
-        [`${key}:r`, back],
-      ])
-      if (folder && !offline && !busy) options.push(['rename', '폴더 이름 바꾸기'], ['delete', '폴더 삭제'])
-      popupMenu(overflow, '정렬', options, `${settings.sort}:${settings.reverse ? 'r' : ''}`, (value) => {
-        if (value === 'rename') return void renameFolder(folder)
-        if (value === 'delete') return void removeFolder()
-        const [key, reverse] = value.split(':')
-        change({ sort: key as Settings['sort'], reverse: reverse === 'r' })
-      })
-    },
+    hidden: true,
+    onclick: () =>
+      popupMenu(folderMenu, '폴더', [['rename', '폴더 이름 바꾸기'], ['delete', '폴더 삭제']], '', (value) =>
+        value === 'rename' ? renameFolder(folder) : removeFolder(),
+      ),
   }, '⋯')
+  const sortButton: HTMLButtonElement = h('button', {
+    className: 'gear tool',
+    'aria-label': '정렬',
+    title: '정렬',
+    'aria-haspopup': 'dialog',
+    'aria-expanded': 'false',
+    onclick: () =>
+      popover(
+        sortButton,
+        h(
+          'div',
+          { className: 'menu sort-panel', role: 'dialog', 'aria-label': '정렬' },
+          segmented('정렬 기준', [['name', '이름순'], ['date', '날짜순'], ['size', '크기순']], settings.sort, (sort) => change({ sort })),
+          toggle('거꾸로 (Re)', settings.reverse, (reverse) => change({ reverse })),
+          segmented('폴더', [['mixed', '섞기'], ['top', '위'], ['bottom', '아래']], settings.folders, (folders) => change({ folders })),
+        ),
+      ),
+  }, icon(SORT))
+  const viewButton: HTMLButtonElement = h('button', {
+    className: 'gear tool',
+    'aria-label': '보기 방식',
+    title: '보기 방식',
+    'aria-haspopup': 'menu',
+    'aria-expanded': 'false',
+    onclick: () =>
+      popupMenu(viewButton, '보기 방식', [['list', '목록'], ['grid', '바둑판']], settings.view, (view) => change({ view })),
+  })
+  const toolbar = h(
+    'div',
+    { className: 'toolbar' },
+    h('div', { className: 'location' }, backButton, crumbs, folderMenu),
+    h('div', { className: 'controls' }, sortButton, viewButton),
+  )
 
   // + 버튼: 누르면 직사각형으로 펼쳐져 새 폴더와 파일 올리기를 고릅니다.
   const addToggle: HTMLButtonElement = h('button', {
@@ -254,7 +286,7 @@ export function showDrive(
     let close = () => {}
     const dialog = h(
       'dialog',
-      { className: 'sheet', 'aria-label': '설정' },
+      { className: 'sheet settings', 'aria-label': '설정' },
       h('div', { className: 'sheet-head' }, h('h2', {}, '설정'), h('button', { className: 'link', onclick: () => close() }, '완료')),
       h(
         'section',
@@ -333,7 +365,6 @@ export function showDrive(
         'header',
         {},
         h('strong', { className: 'brand' }, '저장함'),
-        overflow,
         searchButton,
         h('button', { className: 'gear', 'aria-label': '설정', title: '설정', onclick: openSettings }, icon(GEAR)),
         searchBar,
@@ -352,10 +383,10 @@ export function showDrive(
         'main',
         {},
         shelf,
+        toolbar,
         content_,
         actions,
       ),
-      crumbs,
       add,
       picker,
       transfers.panel,
@@ -430,7 +461,8 @@ export function showDrive(
     )
   }
 
-  function openFolder(path: string) {
+  function openFolder(path: string, record = true) {
+    if (record) back.push(path)
     // 밖으로 나갈 때는 왼쪽에서, 안으로 들어갈 때는 오른쪽에서 들어옵니다.
     const from = path === folder ? 0 : inFolder(folder, path) ? -1 : 1
     folder = path
@@ -444,6 +476,17 @@ export function showDrive(
     window.scrollTo(0, 0)
     slide(from)
   }
+
+  const parentOf = (path: string) => path.split('/').slice(0, -1).join('/')
+  function goBack() {
+    if (back.canGoBack()) history.back()
+    else openFolder(parentOf(folder))
+  }
+  const back = watchBack(folder, (path) => {
+    // 그사이 없어진 폴더는 남아 있는 상위 폴더로
+    while (path && !allFolders().some((f) => inFolder(f, path))) path = parentOf(path)
+    if (path !== folder) openFolder(path, false)
+  })
 
   function slide(from: number) {
     if (!from || !settings.motion || matchMedia('(prefers-reduced-motion: reduce)').matches) return
@@ -464,6 +507,10 @@ export function showDrive(
       crumbs.append('/', h('button', { className: 'link', onclick: go(parts.slice(0, i + 1).join('/')) }, part)),
     )
     crumbs.scrollLeft = crumbs.scrollWidth // 깊은 폴더는 끝(지금 위치)이 보이게
+    backButton.hidden = !folder
+    folderMenu.hidden = !folder || offline
+    folderMenu.disabled = busy
+    viewButton.replaceChildren(icon(settings.view === 'grid' ? GRID : LIST))
   }
 
   function row(item: DriveItem): HTMLElement {
@@ -678,7 +725,8 @@ export function showDrive(
   /** 다른 기기에서 옮기거나 지운 것까지 조용히 맞춥니다. */
   async function syncAll() {
     if (isDemo || offline || busy || !loaded || document.visibilityState !== 'visible') return
-    if (!navigator.onLine || Date.now() - fullSyncedAt < 60_000) return syncNew()
+    // 전체 목록을 자주 받으면 텔레그램이 요청을 제한하므로, 평소에는 새 파일만 확인합니다.
+    if (!navigator.onLine || Date.now() - fullSyncedAt < FULL_SYNC_EVERY) return syncNew()
     fullSyncedAt = syncedAt = Date.now()
     const { signal } = loading
     const before = new Set(items.keys())
@@ -735,7 +783,8 @@ export function showDrive(
       if (current.signal.aborted) return
       busy = false
       render()
-      status.textContent = `불러오지 못했습니다. ${explain(e)} 새로고침해 주세요.`
+      // 요청 제한이면 남은 시간을 보여주다가, 다 되면 알아서 다시 불러옵니다.
+      showError(status, e, (t) => `불러오지 못했습니다. ${t}`, () => void refresh())
     }
   }
 
@@ -754,9 +803,7 @@ export function showDrive(
           const item = await drive.upload(file, target, opts)
           items.set(item.id, item)
           render()
-        },
-        explain,
-      )
+        })
     }
   }
 
@@ -776,14 +823,12 @@ export function showDrive(
             before += item.size
           }
           return { label: '저장', run: () => share(files) }
-        },
-        explain,
-      )
+        })
     }
     try {
       const target = await chooseTarget(chosen)
       if (!target) return
-      for (const item of chosen) transfers.add(`받기 ${item.name}`, (opts) => target(item, drive, opts), explain)
+      for (const item of chosen) transfers.add(`받기 ${item.name}`, (opts) => target(item, drive, opts))
     } catch (e) {
       toast(explain(e))
     }
@@ -815,6 +860,7 @@ export function showDrive(
     busy = changing = true
     let done = 0
     let failure = ''
+    let cause: unknown
     const modal = progress && targets.length ? progressDialog(progress, targets.length) : null
     for (const item of targets) {
       if (!modal) status.textContent = `변경하는 중… ${done + 1}/${targets.length}`
@@ -826,14 +872,16 @@ export function showDrive(
         done++
         modal?.update(done)
       } catch (e) {
-        failure = `${targets.length}개 중 ${done}개만 바꿨습니다. ${explain(e)}`
+        failure = `${targets.length}개 중 ${done}개만 바꿨습니다.`
+        cause = e
         break
       }
     }
     await modal?.close(!failure)
     busy = changing = false
     render()
-    if (failure) toast(failure)
+    // 요청 제한이면 알림에서도 남은 시간이 줄어듭니다.
+    if (failure) showError(toast(failure, 15_000), cause, (t) => `${failure} ${t}`)
     return !failure
   }
 
@@ -1197,7 +1245,7 @@ export function showDrive(
     else if (!isDemo) refresh()
   })
   document.addEventListener('visibilitychange', syncAll)
-  window.setInterval(() => (Date.now() - fullSyncedAt > 5 * 60_000 ? syncAll() : syncNew()), 60_000)
+  window.setInterval(syncAll, 60_000)
 
   // 휴대폰에서는 머리글이 두 줄이라, 선택 막대가 그 아래에 붙도록 높이를 알려 줍니다.
   const header = root.querySelector('header')!

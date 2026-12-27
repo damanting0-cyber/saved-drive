@@ -28,6 +28,43 @@ export function openDialog(dialog: HTMLDialogElement) {
 
 const openMenus = new WeakMap<HTMLElement, () => void>()
 
+/** 버튼 옆에 뜨는 상자. 열려 있을 때 버튼을 다시 누르면 닫힙니다. */
+export function popover(anchor: HTMLElement, box: HTMLElement) {
+  const opened = openMenus.get(anchor)
+  if (opened) return opened()
+  const abort = new AbortController()
+  const close = (refocus = true) => {
+    abort.abort()
+    openMenus.delete(anchor)
+    anchor.setAttribute('aria-expanded', 'false')
+    if (refocus) anchor.focus({ preventScroll: true })
+    leave(box, () => box.remove())
+  }
+  document.body.append(box)
+  openMenus.set(anchor, close)
+  anchor.setAttribute('aria-expanded', 'true')
+
+  const a = anchor.getBoundingClientRect()
+  const left = Math.max(8, Math.min(a.right - box.offsetWidth, innerWidth - box.offsetWidth - 8))
+  const above = a.bottom + box.offsetHeight + 8 > innerHeight && a.top > box.offsetHeight + 8
+  box.style.left = `${left}px`
+  box.style.top = `${above ? a.top - box.offsetHeight - 6 : a.bottom + 6}px`
+  box.style.transformOrigin = above ? 'bottom right' : 'top right'
+
+  const { signal } = abort
+  const outside = (e: Event) => {
+    if (!box.contains(e.target as Node) && !anchor.contains(e.target as Node)) close(false)
+  }
+  document.addEventListener('pointerdown', outside, { signal })
+  // 목록이 다시 그려지며 생기는 스크롤로는 닫지 않고, 손으로 넘길 때만 닫습니다.
+  document.addEventListener('wheel', outside, { signal, passive: true })
+  document.addEventListener('touchmove', outside, { signal, passive: true })
+  document.addEventListener('keydown', (e) => e.key === 'Escape' && close(), { signal })
+  window.addEventListener('resize', () => close(false), { signal })
+  window.addEventListener('app:back', () => close(false), { signal })
+  return close
+}
+
 /** 브라우저 기본 선택창 대신 사이트 안에 뜨는 메뉴 */
 export function popupMenu<T extends string>(
   anchor: HTMLElement,
@@ -36,69 +73,31 @@ export function popupMenu<T extends string>(
   current: T,
   pick: (value: T) => void,
 ) {
-  // 열려 있을 때 다시 누르면 닫습니다.
-  const opened = openMenus.get(anchor)
-  if (opened) return opened()
   const menu = h('div', { className: 'menu', role: 'menu', 'aria-label': label })
-  const abort = new AbortController()
-  const close = (refocus = true) => {
-    abort.abort()
-    openMenus.delete(anchor)
-    anchor.setAttribute('aria-expanded', 'false')
-    if (refocus) anchor.focus({ preventScroll: true })
-    leave(menu, () => menu.remove())
-  }
-  for (const [value, text] of options) {
-    menu.append(
-      h(
-        'button',
-        {
-          role: 'menuitemradio',
-          'aria-checked': value === current,
-          onclick: () => {
-            close()
-            pick(value)
-          },
+  const items = options.map(([value, text]) =>
+    h(
+      'button',
+      {
+        role: 'menuitemradio',
+        'aria-checked': value === current,
+        onclick: () => {
+          close?.()
+          pick(value)
         },
-        text,
-      ),
-    )
+      },
+      text,
+    ),
+  )
+  menu.append(...items)
+  menu.onkeydown = (e) => {
+    const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0
+    if (!step) return
+    e.preventDefault()
+    const i = items.indexOf(document.activeElement as HTMLButtonElement)
+    items[(i + step + items.length) % items.length].focus()
   }
-  document.body.append(menu)
-  openMenus.set(anchor, close)
-  anchor.setAttribute('aria-expanded', 'true')
-
-  const a = anchor.getBoundingClientRect()
-  const left = Math.max(8, Math.min(a.right - menu.offsetWidth, innerWidth - menu.offsetWidth - 8))
-  const above = a.bottom + menu.offsetHeight + 8 > innerHeight && a.top > menu.offsetHeight + 8
-  menu.style.left = `${left}px`
-  menu.style.top = `${above ? a.top - menu.offsetHeight - 6 : a.bottom + 6}px`
-  menu.style.transformOrigin = above ? 'bottom right' : 'top right'
-
-  const items = [...menu.querySelectorAll('button')]
-  items[options.findIndex(([v]) => v === current)]?.focus({ preventScroll: true })
-  const { signal } = abort
-  document.addEventListener(
-    'pointerdown',
-    (e) => {
-      if (!menu.contains(e.target as Node) && !anchor.contains(e.target as Node)) close(false)
-    },
-    { signal },
-  )
-  document.addEventListener(
-    'keydown',
-    (e) => {
-      if (e.key === 'Escape' || e.key === 'Tab') return close()
-      const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0
-      if (!step) return
-      e.preventDefault()
-      const i = items.indexOf(document.activeElement as HTMLButtonElement)
-      items[(i + step + items.length) % items.length].focus()
-    },
-    { signal },
-  )
-  window.addEventListener('resize', () => close(false), { signal })
-  window.addEventListener('scroll', () => close(false), { signal, passive: true })
+  const close = popover(anchor, menu)
+  if (close) items[Math.max(0, options.findIndex(([v]) => v === current))]?.focus({ preventScroll: true })
 }
 
 /** 여러 값 중 하나를 고르는 나란한 버튼 */

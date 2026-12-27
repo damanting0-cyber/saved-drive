@@ -56,9 +56,10 @@ export function ask(opts: {
   })
 }
 
-export function toast(message: string) {
+export function toast(message: string, duration = 5000) {
   const el = h('div', { className: 'toast', role: 'status' }, message)
   document.querySelector('.toast')?.remove()
   document.body.append(el)
-  setTimeout(() => leave(el, () => el.remove()), 5000)
+  setTimeout(() => leave(el, () => el.remove()), duration)
+  return el
 }

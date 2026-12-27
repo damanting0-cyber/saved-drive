@@ -2,7 +2,7 @@ import { SentCode, type TelegramClient } from '@mtcute/web'
 import qrcode from 'qrcode-generator'
 import { ask, h } from './dom.ts'
 import { normalizePhone, type Drive } from './drive.ts'
-import { explain } from './errors.ts'
+import { showError } from './errors.ts'
 import { clearOfflineData, loadSnapshot, offlineDrive } from './offline.ts'
 import { createClient, isRpc, openDrive, resume, type ApiKeys } from './telegram.ts'
 
@@ -99,7 +99,7 @@ export function showLogin(root: HTMLElement, open: (drive: Drive) => void, demo:
       try {
         await submit()
       } catch (e) {
-        error.textContent = explain(e)
+        showError(error, e)
       } finally {
         buttons.forEach((b) => (b.disabled = false))
       }
@@ -261,7 +261,7 @@ export function showLogin(root: HTMLElement, open: (drive: Drive) => void, demo:
       })
       done(await openDrive(client!))
     } catch (e) {
-      if (!abort.signal.aborted) error.textContent = explain(e)
+      if (!abort.signal.aborted) showError(error, e)
     }
   }
 
@@ -284,7 +284,7 @@ export function showLogin(root: HTMLElement, open: (drive: Drive) => void, demo:
         builtinKeys() ? null : h('button', { type: 'button', className: 'link', onclick: keysStep }, 'api_id 바꾸기'),
         demoButton(),
       )
-      error.textContent = explain(e)
+      showError(error, e)
     }
   }
 

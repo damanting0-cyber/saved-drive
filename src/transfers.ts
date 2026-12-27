@@ -1,4 +1,5 @@
 import { h } from './dom.ts'
+import { showError } from './errors.ts'
 import { leave } from './ui.ts'
 import { formatSize, type TransferOptions } from './drive.ts'
 
@@ -19,7 +20,7 @@ export function createTransfers() {
     if (active) e.preventDefault()
   })
 
-  function add(label: string, run: (opts: TransferOptions) => Promise<Finish | void>, explain: (e: unknown) => string) {
+  function add(label: string, run: (opts: TransferOptions) => Promise<Finish | void>) {
     const abort = new AbortController()
     const bar = h('progress', { max: 1, value: 0 })
     const status = h('small', {}, '대기 중')
@@ -54,7 +55,7 @@ export function createTransfers() {
           button.onclick = remove
           const save = h('button', { className: 'primary', onclick: () => finish.run().then(
             (ok) => ok && remove(),
-            (e) => (status.textContent = `실패: ${explain(e)}`),
+            (e) => showError(status, e, (t) => `실패: ${t}`),
           ) }, finish.label)
           row.append(save)
           return
@@ -63,7 +64,7 @@ export function createTransfers() {
         setTimeout(remove, 2500)
       } catch (e) {
         if (abort.signal.aborted) return remove()
-        status.textContent = `실패: ${explain(e)}`
+        showError(status, e, (t) => `실패: ${t}`)
         row.classList.add('failed')
         button.textContent = '닫기'
         button.onclick = remove
