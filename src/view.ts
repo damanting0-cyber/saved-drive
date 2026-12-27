@@ -329,18 +329,20 @@ export function showDrive(
     close = openDialog(dialog)
   }
 
-  const clearSearch = h('button', { className: 'search-clear', type: 'button', 'aria-label': '검색어 지우기', hidden: true }, '✕')
+  const clearSearch = h('button', { className: 'search-clear', type: 'button', 'aria-label': '검색어 지우기' }, '✕')
   clearSearch.onclick = () => showSearch(false)
-  const searchBar = h('div', { className: 'search', hidden: true }, search, clearSearch)
   const searchButton = h('button', {
     className: 'gear',
     'aria-label': '검색 열기',
     'aria-expanded': 'false',
     title: '검색',
-    onclick: () => showSearch(searchBar.hidden),
+    onclick: () => showSearch(!searchBar.classList.contains('open')),
   }, icon(SEARCH))
+  const searchField = h('div', { className: 'search-field', inert: true }, search, clearSearch)
+  const searchBar = h('div', { className: 'search' }, searchButton, searchField)
   function showSearch(open: boolean) {
-    searchBar.hidden = !open
+    searchBar.classList.toggle('open', open)
+    searchField.inert = !open // 닫힌 동안에는 초점이 가지 않게
     searchButton.setAttribute('aria-expanded', String(open))
     // 아이폰은 누른 자리에서 바로 초점을 줘야 키보드가 올라옵니다.
     if (open) return search.focus()
@@ -350,7 +352,6 @@ export function showDrive(
     search.oninput!(new Event('input'))
   }
   search.oninput = () => {
-    clearSearch.hidden = !search.value
     query = search.value.trim().toLowerCase()
     limit = PAGE
     entering = true
@@ -370,7 +371,7 @@ export function showDrive(
         'header',
         {},
         h('strong', { className: 'brand' }, '저장함'),
-        searchButton,
+        h('span', { className: 'search-slot' }), // 검색창이 겹쳐 놓일 자리
         h('button', { className: 'gear', 'aria-label': '설정', title: '설정', onclick: openSettings }, icon(GEAR)),
         searchBar,
       ),
@@ -474,7 +475,6 @@ export function showDrive(
     folder = path
     // 검색 결과에서 폴더를 열면 검색을 끝내고 그 안을 보여줍니다.
     query = search.value = ''
-    clearSearch.hidden = true
     showSearch(false)
     clearSelection()
     limit = PAGE
@@ -742,11 +742,13 @@ export function showDrive(
     const before = new Set(items.keys())
     const fresh = new Map<number, DriveItem>()
     try {
-      await drive.list((batch) => batch.forEach((i) => fresh.set(i.id, i)), signal)
+      // 파일이 많으면 중간에 제한이 걸립니다. 처음부터 다시 받지 않게 조용히 기다렸다 이어 받습니다.
+      await drive.list((batch) => batch.forEach((i) => fresh.set(i.id, i)), signal, 0, () => {})
     } catch {
       return
     }
     if (signal.aborted || busy) return
+    if (!isDemo) localStorage.setItem(FULL_SYNCED, String(Date.now()))
     let changed = false
     for (const [id, item] of fresh) {
       if (JSON.stringify(items.get(id)) === JSON.stringify(item)) continue
@@ -788,7 +790,9 @@ export function showDrive(
         status.textContent = cached.length ? loadingText : `저장된 메시지를 불러오는 중… ${seen.size}개`
         render()
       }, current.signal, 0, (seconds) => {
-        status.textContent = `텔레그램 요청 제한으로 ${seconds}초 뒤 이어서 받습니다…`
+        status.textContent = cached.length
+          ? `받아 둔 목록입니다. 바뀐 것은 ${seconds}초 뒤 이어서 확인합니다…`
+          : `텔레그램 요청 제한으로 ${seconds}초 뒤 이어서 받습니다…`
       })
       if (current.signal.aborted) return
       for (const id of before) if (!seen.has(id)) items.delete(id)
@@ -1360,9 +1364,11 @@ export function showDrive(
   window.scrollTo(0, 0) // 로그인 화면에서 내려가 있던 위치를 되돌립니다.
   // 방금 전체를 받았으면 다시 열 때는 새 파일만 확인합니다. 매번 전부 받으면 요청이 제한됩니다.
   const last = Number(localStorage.getItem(FULL_SYNCED))
-  if (cached.length && Date.now() - last < FULL_SYNC_EVERY) {
+  if (cached.length && last) {
+    // 한 번 다 받아 뒀으면 새 파일만 확인합니다. 전체 비교는 때가 되면 뒤에서 조용히 합니다.
     fullSyncedAt = last
     loaded = true
     syncNew()
+    migrateDrafts()
   } else refresh()
 }
