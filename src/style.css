@@ -90,7 +90,7 @@ input:not([type='checkbox']) {
 .shelf p { margin: 0 0 8px; color: var(--dim); display: grid; }
 .shelf p b { color: var(--ink); font-size: 2rem; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 .bar { display: flex; gap: 2px; height: 22px; border-radius: 99px; overflow: hidden; background: var(--line); }
-.bar span { flex-basis: 8px; background: var(--c); cursor: pointer; transition: opacity 0.25s var(--ease); }
+.bar span { flex-basis: 16px; background: var(--c); cursor: pointer; transition: opacity 0.25s var(--ease); }
 .bar span.dim { opacity: 0.3; }
 [data-kind='image'] { --c: var(--image); }
 [data-kind='video'] { --c: var(--video); }
@@ -404,3 +404,6 @@ dialog.settings::backdrop { -webkit-backdrop-filter: none; backdrop-filter: none
 /* 아이콘 버튼은 테두리 없이 아이콘만. 누르는 동안에만 살짝 표시합니다. */
 .drive .gear { border-color: transparent; background: none; box-shadow: none; }
 .drive .gear:active { background: var(--tint); }
+
+/* 상태 안내는 목록과 구분되게 띠로 감쌉니다. */
+.drive main > .status:not(:empty) { margin: 4px 0; padding: 10px 14px; border-radius: 14px; background: var(--tint); color: var(--ink); line-height: 1.4; text-align: center; }
