@@ -392,9 +392,9 @@ export function showDrive(
 
   // ── 그리기 ──
   function visible(): DriveItem[] {
-    const searching = !!query || !!kind
+    // 종류만 고르면 폴더 구조를 그대로 두고, 검색할 때만 하위 폴더까지 펼쳐 찾습니다.
     const out = files().filter((i) => {
-      if (searching ? !inFolder(i.folder, folder) : i.folder !== folder) return false
+      if (query ? !inFolder(i.folder, folder) : i.folder !== folder) return false
       if (kind && i.kind !== kind) return false
       return !query || `${i.name}\n${i.note}`.toLowerCase().includes(query)
     })
@@ -427,7 +427,14 @@ export function showDrive(
     for (const k of Object.keys(KINDS) as Kind[]) {
       const t = totals.get(k)
       if (!t) continue
-      const part = h('span', { 'data-kind': k })
+      const choose = () => {
+        kind = kind === k ? null : k
+        limit = PAGE
+        entering = true
+        clearSelection()
+        render()
+      }
+      const part = h('span', { 'data-kind': k, className: kind && kind !== k ? 'dim' : '', onclick: choose })
       part.style.flexGrow = String(t.size / (size || 1))
       bar.append(part)
       legend.append(
@@ -436,13 +443,7 @@ export function showDrive(
           {
             'data-kind': k,
             'aria-pressed': kind === k,
-            onclick: () => {
-              kind = kind === k ? null : k
-              limit = PAGE
-              entering = true
-              clearSelection()
-              render()
-            },
+            onclick: choose,
           },
           h('i', {}),
           `${KINDS[k].label} ${t.count}개`,
@@ -526,7 +527,7 @@ export function showDrive(
         renderActions()
       },
     })
-    const where = (query || kind) && item.folder ? `${item.folder}, ` : ''
+    const where = query && item.folder ? `${item.folder}, ` : ''
     check.disabled = offline
     const li = h(
       'li',
@@ -550,7 +551,7 @@ export function showDrive(
   /** 폴더의 정렬 기준: 안의 파일 크기 합과 가장 최근 날짜 */
   function folderInfo(path: string) {
     const inside = [...items.values()].filter((i) => inFolder(i.folder, path))
-    const real = inside.filter((i) => !i.marker)
+    const real = inside.filter((i) => !i.marker && (!kind || i.kind === kind))
     return {
       path,
       name: path.slice(path.lastIndexOf('/') + 1),
@@ -606,15 +607,16 @@ export function showDrive(
 
   /** 지금 화면에 보이는 폴더. 검색 중에는 이름이 맞는 하위 폴더를 모두 찾습니다. */
   function shownFolders(): string[] {
-    if (kind) return []
-    if (!query) return childFolders(allFolders(), folder).map((n) => (folder ? `${folder}/${n}` : n))
+    // 종류를 고르면 그 파일이 든 폴더만 보여줍니다.
+    const has = (path: string) => !kind || files().some((i) => i.kind === kind && inFolder(i.folder, path))
+    if (!query) return childFolders(allFolders(), folder).map((n) => (folder ? `${folder}/${n}` : n)).filter(has)
     const all = new Set<string>()
     for (const f of allFolders()) {
       const parts = f ? f.split('/') : []
       parts.forEach((_, i) => all.add(parts.slice(0, i + 1).join('/')))
     }
     return [...all].filter(
-      (f) => f !== folder && inFolder(f, folder) && f.slice(f.lastIndexOf('/') + 1).toLowerCase().includes(query),
+      (f) => f !== folder && inFolder(f, folder) && f.slice(f.lastIndexOf('/') + 1).toLowerCase().includes(query) && has(f),
     )
   }
 
@@ -641,7 +643,7 @@ export function showDrive(
       h(
         'div',
         { className: 'action-list' },
-        action('다운로드', () => download(withContents(files, folders)), { disabled: offline }),
+        action('다운로드', () => download(withContents(files, folders).filter((i) => !kind || i.kind === kind)), { disabled: offline }),
         action('폴더로 이동', () => move(files, folders), { disabled: busy }),
         ...(count === 1
           ? [action('이름 바꾸기', () => (folders.length ? renameFolder(folders[0]) : rename(files[0])), { disabled: busy })]

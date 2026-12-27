@@ -93,8 +93,9 @@ input:not([type='checkbox']) {
 
 .shelf p { margin: 0 0 8px; color: var(--dim); display: grid; }
 .shelf p b { color: var(--ink); font-size: 2rem; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
-.bar { display: flex; gap: 2px; height: 14px; border-radius: 4px; overflow: hidden; background: var(--line); }
-.bar span { flex-basis: 3px; background: var(--c); }
+.bar { display: flex; gap: 2px; height: 22px; border-radius: 99px; overflow: hidden; background: var(--line); }
+.bar span { flex-basis: 8px; background: var(--c); cursor: pointer; transition: opacity 0.25s var(--ease); }
+.bar span.dim { opacity: 0.3; }
 [data-kind='image'] { --c: var(--image); }
 [data-kind='video'] { --c: var(--video); }
 [data-kind='audio'] { --c: var(--audio); }

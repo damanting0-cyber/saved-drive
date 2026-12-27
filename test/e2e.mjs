@@ -43,9 +43,15 @@ try {
   await page.getByText('이동 중… 1 / 1').waitFor()
   await page.locator('.folder .name', { hasText: '생활' }).waitFor()
 
-  await page.locator('.legend').getByRole('button', { name: /^사진/ }).click()
+  // 그래프를 눌러 종류 고르기: 폴더 구조는 그대로
+  await page.locator('.bar span[data-kind=image]').click()
+  assert.deepEqual(await page.locator('.files li .name').allInnerTexts(), ['사진'])
+  await page.locator('.folder', { hasText: '사진' }).getByRole('button').click()
+  await page.locator('.folder', { hasText: '여행' }).getByRole('button').click()
+  await page.getByText('제주도_한라산.jpg').waitFor()
   assert.equal(await page.locator('.files li').count(), 2)
-  await page.locator('.legend').getByRole('button', { name: /^사진/ }).click()
+  await page.locator('.bar span[data-kind=image]').click()
+  await page.locator('.crumbs').getByRole('button', { name: '전체' }).click()
 
   await page.getByRole('button', { name: '검색 열기' }).click()
   await page.getByRole('searchbox').fill('계약서')
@@ -94,9 +100,12 @@ try {
 
   // 필터 중인 종류를 모두 지우면 필터가 풀림
   await page.locator('.legend').getByRole('button', { name: /^메모/ }).click()
+  await page.locator('.folder', { hasText: '생활' }).getByRole('button').click()
+  await page.locator('.folder', { hasText: '메모' }).getByRole('button').click()
   await page.getByLabel('장보기 목록 선택').check()
   await act(page, '삭제')
   await page.locator('dialog.ask').getByRole('button', { name: '삭제' }).click()
+  await page.locator('.crumbs').getByRole('button', { name: '전체' }).click()
   await page.locator('.folder .name', { hasText: '회사' }).waitFor()
 
   // 설정: 바둑판, 어두운 테마, 새로고침해도 유지
