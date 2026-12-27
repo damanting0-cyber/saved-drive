@@ -29,7 +29,7 @@ import {
 import { chooseTarget, savesByShare, share, shareable, toBlob } from './save.ts'
 import { applySettings, loadSettings, type Settings } from './settings.ts'
 import { createTransfers } from './transfers.ts'
-import { openDialog, fadeEdges, popover, popupMenu, scrollFade, segmented, toggle } from './ui.ts'
+import { openDialog, fadeEdges, longPressSelect, popover, popupMenu, scrollFade, segmented, toggle } from './ui.ts'
 
 const KINDS: Record<Kind, { label: string; badge: string }> = {
   image: { label: '사진', badge: '사진' },
@@ -53,6 +53,12 @@ const SORTS: [Settings['sort'], string, string][] = [
 ]
 const SEARCH = 'M15.5 14h-.8l-.3-.3a6.5 6.5 0 1 0-.7.7l.3.3v.8l5 5 1.5-1.5-5-5zm-6 0a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9z'
 const BACK = 'M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z'
+const CLOSE = 'M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4l5.6 5.6L5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6z'
+const DOWNLOAD = 'M5 20h14v-2H5zM19 9h-4V3H9v6H5l7 7z'
+const MOVE = 'M20 6h-8l-2-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2zm-6 12v-3h-4v-4h4V8l5 5z'
+const RENAME = 'M3 17.25V21h3.75L17.8 9.94l-3.75-3.75zM20.7 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75z'
+const ALL = 'M18 7l-1.4-1.4-6.3 6.3 1.4 1.4zm4.2-1.4L11.7 16.2 7.5 12l-1.4 1.4 5.6 5.6 12-12zM.4 13.4 6 19l1.4-1.4L1.8 12z'
+const TRASH = 'M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6zM19 4h-3.5l-1-1h-5l-1 1H5v2h14z'
 const SORT = 'M3 6h11v2H3zm0 5h8v2H3zm0 5h5v2H3zM17 4h2v12.2l2.3-2.3 1.4 1.4L18 20l-4.7-4.7 1.4-1.4 2.3 2.3z'
 const LIST = 'M3 5h3v3H3zm5 .5h13v2H8zM3 10.5h3v3H3zm5 .5h13v2H8zM3 16h3v3H3zm5 .5h13v2H8z'
 const GRID = 'M4 4h7v7H4zm9 0h7v7h-7zM4 13h7v7H4zm9 0h7v7h-7z'
@@ -202,6 +208,7 @@ export function showDrive(
   const actions = h('div', { className: 'actions' })
   scrollFade(crumbs)
   const list = h('ul', { className: 'files' })
+  longPressSelect(list)
   const more = h('button', { className: 'more', hidden: true, onclick: () => ((limit += PAGE), render()) }, '더 보기')
   const status = h('p', { className: 'status', role: 'status' })
   const drop = h('div', { className: 'drop', hidden: true })
@@ -607,11 +614,38 @@ export function showDrive(
   function renderActions() {
     const count = chosenItems().length + selectedFolders.size
     actions.hidden = !count
+    list.classList.toggle('selecting', !!count) // 체크박스는 고르는 동안에만 보입니다.
     if (!count) return actions.replaceChildren()
+    // 고른 것은 누르는 순간에 다시 읽습니다. 고른 폴더 안의 폴더는 함께 처리되므로 뺍니다.
+    const chosen = () => ({
+      files: chosenItems(),
+      folders: [...selectedFolders].filter((f) => ![...selectedFolders].some((p) => p !== f && inFolder(f, p))),
+    })
+    const button = (path: string, short: string, label: string, run: () => void, props: { disabled?: boolean; className?: string } = {}) =>
+      h('button', { ...props, 'aria-label': label, title: label, onclick: run }, icon(path), h('span', {}, short))
     actions.replaceChildren(
-      h('button', { className: 'link', 'aria-label': '선택 해제', onclick: () => (clearSelection(), render()) }, '✕'),
-      h('b', {}, `${count}개 선택`),
-      h('button', { className: 'dots', 'aria-label': '선택 항목 작업', 'aria-haspopup': 'dialog', onclick: openActions }, '⋯'),
+      button(CLOSE, `${count}개`, '선택 해제', () => (clearSelection(), render())),
+      button(DOWNLOAD, '받기', '다운로드', () => {
+        const { files, folders } = chosen()
+        download(withContents(files, folders).filter((i) => !kind || i.kind === kind))
+      }, { disabled: offline }),
+      button(MOVE, '이동', '폴더로 이동', () => {
+        const { files, folders } = chosen()
+        move(files, folders)
+      }, { disabled: busy }),
+      button(RENAME, '이름', '이름 바꾸기', () => {
+        const { files, folders } = chosen()
+        folders.length ? renameFolder(folders[0]) : rename(files[0])
+      }, { disabled: busy || count !== 1 }),
+      button(ALL, '전체', '모두 선택', () => {
+        visible().forEach((i) => selected.add(i.id))
+        shownFolders().forEach((f) => selectedFolders.add(f))
+        render()
+      }),
+      button(TRASH, '삭제', '삭제', () => {
+        const { files, folders } = chosen()
+        remove(files, folders)
+      }, { disabled: busy, className: 'danger' }),
     )
   }
 
@@ -630,40 +664,6 @@ export function showDrive(
     )
   }
 
-  function openActions() {
-    const files = chosenItems()
-    // 고른 폴더 안의 폴더는 함께 처리되므로 뺍니다.
-    const folders = [...selectedFolders].filter((f) => ![...selectedFolders].some((p) => p !== f && inFolder(f, p)))
-    const count = files.length + folders.length
-    const shownFiles = visible()
-    const visibleFolders = shownFolders()
-    if (!count) return
-    let close = () => {}
-    const action = (label: string, run: () => void, props: { disabled?: boolean; className?: string } = {}) =>
-      h('button', { ...props, onclick: () => (close(), run()) }, label)
-    const selectAll = () => {
-      shownFiles.forEach((i) => selected.add(i.id))
-      visibleFolders.forEach((f) => selectedFolders.add(f))
-      render()
-    }
-    const dialog = h(
-      'dialog',
-      { className: 'sheet actions-sheet', 'aria-label': '선택 항목 작업' },
-      h('div', { className: 'sheet-head' }, h('h2', {}, `${count}개 선택`), h('button', { className: 'link', onclick: () => close() }, '닫기')),
-      h(
-        'div',
-        { className: 'action-list' },
-        action('다운로드', () => download(withContents(files, folders).filter((i) => !kind || i.kind === kind)), { disabled: offline }),
-        action('폴더로 이동', () => move(files, folders), { disabled: busy }),
-        ...(count === 1
-          ? [action('이름 바꾸기', () => (folders.length ? renameFolder(folders[0]) : rename(files[0])), { disabled: busy })]
-          : []),
-        action(`이 목록 ${shownFiles.length + visibleFolders.length}개 모두 선택`, selectAll),
-        action('삭제', () => remove(files, folders), { disabled: busy, className: 'danger' }),
-      ),
-    )
-    close = openDialog(dialog)
-  }
 
   /** 고른 파일과, 고른 폴더 안의 모든 파일 */
   const withContents = (chosen: DriveItem[], folders: string[]) => [

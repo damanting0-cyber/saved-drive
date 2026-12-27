@@ -18,8 +18,7 @@ const shots = process.env.SHOTS
 const errors = []
 /** 선택한 파일의 ⋯ 메뉴에서 작업을 고릅니다. */
 const act = async (target, name) => {
-  await target.getByRole('button', { name: '선택 항목 작업' }).click()
-  await target.locator('.actions-sheet').getByRole('button', { name, exact: true }).click()
+  await target.locator('.actions').getByRole('button', { name, exact: true }).click()
 }
 try {
   const page = await browser.newPage({ viewport: { width: 1200, height: 860 } })
@@ -34,7 +33,7 @@ try {
   await page.locator('input[type=file]').setInputFiles({ name: '<b>새파일</b>.txt', mimeType: 'text/plain', buffer: Buffer.from('hi') })
   await page.locator('.files .name', { hasText: '<b>새파일</b>.txt' }).waitFor()
 
-  await page.getByLabel('장보기 목록 선택').check()
+  await page.getByLabel('장보기 목록 선택').dispatchEvent('click')
   await act(page, '폴더로 이동')
   await page.locator('dialog.picker').getByRole('button', { name: '새 폴더' }).click()
   await page.locator('dialog.ask input').fill('생활/메모')
@@ -42,6 +41,18 @@ try {
   await page.getByRole('button', { name: '여기로 이동' }).click()
   await page.getByText('이동 중… 1 / 1').waitFor()
   await page.locator('.folder .name', { hasText: '생활' }).waitFor()
+
+  // 평소에는 체크박스가 없고, 꾹 누르면 고르기가 시작됨. 고르는 중에는 눌러서 고르고 뺌
+  const row = (name) => page.locator('.files li', { hasText: name }).getByRole('button')
+  const box = (name) => page.locator('.files li', { hasText: name }).locator('input')
+  assert.equal(await page.locator('.files.selecting').count(), 0)
+  await row('생활').click({ delay: 700 })
+  assert.equal(await box('생활').isChecked(), true)
+  await row('업무').click()
+  assert.equal(await box('업무').isChecked(), true)
+  await row('업무').click()
+  await row('생활').click()
+  assert.equal(await page.locator('.files.selecting').count(), 0)
 
   // 그래프를 눌러 종류 고르기: 폴더 구조는 그대로
   await page.locator('.bar span[data-kind=image]').click()
@@ -72,7 +83,7 @@ try {
   const start = await page.locator('.content').evaluate((el) => el.getAnimations()[0]?.effect.getKeyframes()[0].translate)
   assert.match(start ?? '', /^-/)
 
-  await page.getByLabel('백업_노트북.zip 선택').check()
+  await page.getByLabel('백업_노트북.zip 선택').dispatchEvent('click')
   await act(page, '삭제')
   await page.getByText('1개를 휴지통으로 옮겼습니다.').waitFor()
   assert.equal(await page.getByLabel('백업_노트북.zip 선택').count(), 0)
@@ -83,7 +94,7 @@ try {
   await page.getByText('휴지통이 비어 있습니다.').waitFor()
   await page.locator('dialog.trash').getByRole('button', { name: '완료' }).click()
   await page.locator('dialog.trash').waitFor({ state: 'detached' })
-  await page.getByLabel('백업_노트북.zip 선택').check()
+  await page.getByLabel('백업_노트북.zip 선택').dispatchEvent('click')
   await act(page, '삭제')
   await page.getByLabel('백업_노트북.zip 선택').waitFor({ state: 'detached' })
   await page.getByRole('button', { name: '설정' }).click()
@@ -108,7 +119,7 @@ try {
   await page.locator('.menu').waitFor({ state: 'detached' })
 
   // 이름을 바꿔도 확장자는 유지
-  await page.getByLabel('<b>새파일</b>.txt 선택').check()
+  await page.getByLabel('<b>새파일</b>.txt 선택').dispatchEvent('click')
   await act(page, '이름 바꾸기')
   await page.locator('dialog input').fill('바뀐파일')
   await page.getByRole('button', { name: '바꾸기', exact: true }).click()
@@ -118,7 +129,7 @@ try {
   await page.locator('.legend').getByRole('button', { name: /^메모/ }).click()
   await page.locator('.folder', { hasText: '생활' }).getByRole('button').click()
   await page.locator('.folder', { hasText: '메모' }).getByRole('button').click()
-  await page.getByLabel('장보기 목록 선택').check()
+  await page.getByLabel('장보기 목록 선택').dispatchEvent('click')
   await act(page, '삭제')
   await page.getByText('1개를 휴지통으로 옮겼습니다.').waitFor()
   await page.locator('.crumbs').getByRole('button', { name: '전체' }).click()
@@ -137,11 +148,11 @@ try {
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('saved-drive-settings')).theme), 'dark')
 
   // 폴더 선택: 이름 바꾸기, 이동(안의 파일 포함), 삭제(파일은 남김)
-  await page.getByLabel('회사 폴더 선택').check()
+  await page.getByLabel('회사 폴더 선택').dispatchEvent('click')
   await act(page, '이름 바꾸기')
   await page.locator('dialog.ask input').fill('직장')
   await page.getByRole('button', { name: '바꾸기', exact: true }).click()
-  await page.getByLabel('직장 폴더 선택').check()
+  await page.getByLabel('직장 폴더 선택').dispatchEvent('click')
   await act(page, '폴더로 이동')
   await page.locator('.folder-list').getByRole('button', { name: '사진' }).click()
   await page.getByRole('button', { name: '여기로 이동' }).click()
@@ -149,7 +160,7 @@ try {
   await page.getByLabel('직장 폴더 선택').waitFor({ state: 'detached' })
   await page.locator('.folder', { hasText: '사진' }).getByRole('button').click()
   assert.match(await page.locator('.folder', { hasText: '직장' }).innerText(), /3개/)
-  await page.getByLabel('직장 폴더 선택').check()
+  await page.getByLabel('직장 폴더 선택').dispatchEvent('click')
   await act(page, '삭제')
   await page.locator('dialog.ask').getByRole('button', { name: '삭제' }).click()
   await page.getByText('폴더 1개를 삭제했습니다.').waitFor()
@@ -162,7 +173,7 @@ try {
   await page.getByRole('menuitem', { name: '새 폴더' }).click()
   await page.locator('dialog.ask input').fill('빈폴더')
   await page.getByRole('button', { name: '만들기' }).click()
-  await page.getByLabel('빈폴더 폴더 선택').check()
+  await page.getByLabel('빈폴더 폴더 선택').dispatchEvent('click')
   assert.equal(await page.locator('.total span').innerText(), total)
   await act(page, '삭제')
   await page.locator('dialog.ask').getByRole('button', { name: '삭제' }).click()
@@ -265,7 +276,7 @@ try {
 
   const downloading = page.waitForEvent('download')
   await page.evaluate(() => delete window.showSaveFilePicker)
-  await page.getByLabel('플레이리스트_드라이브.mp3 선택').check()
+  await page.getByLabel('플레이리스트_드라이브.mp3 선택').dispatchEvent('click')
   await act(page, '다운로드')
   assert.equal((await downloading).suggestedFilename(), '플레이리스트_드라이브.mp3')
 
@@ -317,8 +328,8 @@ try {
   await mobile.getByText('계정 없이 먼저 둘러보기').click()
   await mobile.locator('.shelf').waitFor()
   assert.equal(await mobile.evaluate(() => scrollY), 0)
-  await mobile.getByLabel('백업_노트북.zip 선택').check()
-  await mobile.getByLabel('플레이리스트_드라이브.mp3 선택').check()
+  await mobile.getByLabel('백업_노트북.zip 선택').dispatchEvent('click')
+  await mobile.getByLabel('플레이리스트_드라이브.mp3 선택').dispatchEvent('click')
   await act(mobile, '다운로드')
   await mobile.locator('.transfers').getByRole('button', { name: '저장' }).waitFor()
   await mobile.waitForTimeout(500)
@@ -326,10 +337,13 @@ try {
   await mobile.locator('.transfers').getByRole('button', { name: '저장' }).click()
   await mobile.locator('.transfers').waitFor({ state: 'hidden' })
   assert.deepEqual((await mobile.evaluate(() => window.shared)).sort(), ['백업_노트북.zip application/zip', '플레이리스트_드라이브.mp3 audio/mpeg'])
-  await mobile.getByRole('button', { name: '선택 항목 작업' }).click()
   await mobile.waitForTimeout(600)
   if (shots) await mobile.screenshot({ path: `${shots}/actions.png` })
-  await mobile.locator('.actions-sheet').getByRole('button', { name: '폴더로 이동' }).click()
+  // 선택 막대는 + 버튼과 같은 높이에 겹치지 않게 놓임
+  const [barBox, addBox] = await Promise.all(['.actions', '.add'].map((s) => mobile.locator(s).boundingBox()))
+  assert.ok(Math.abs(barBox.y - addBox.y) < 1 && Math.abs(barBox.height - addBox.height) < 1)
+  assert.ok(barBox.x + barBox.width <= addBox.x)
+  await mobile.locator('.actions').getByRole('button', { name: '폴더로 이동' }).click()
   await mobile.waitForTimeout(500)
   if (shots) await mobile.screenshot({ path: `${shots}/move.png` })
   await mobile.locator('.folder-list').getByRole('button', { name: '사진' }).click()

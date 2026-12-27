@@ -40,6 +40,57 @@ export function scrollFade<T extends HTMLElement>(el: T): T {
   return el
 }
 
+/**
+ * 꾹 누르면(마우스는 오른쪽 클릭) 그 줄의 체크박스를 켭니다.
+ * 고르는 중(.selecting)에는 줄을 누르면 열지 않고 고르거나 뺍니다.
+ */
+export function longPressSelect(list: HTMLElement) {
+  let timer = 0
+  let held = false // 방금 꾹 눌렀으면 손을 뗄 때의 클릭은 무시합니다.
+  let start = { x: 0, y: 0 }
+  const boxOf = (target: EventTarget | null) =>
+    (target as Element).closest('li')?.querySelector<HTMLInputElement>('input[type=checkbox]')
+  const pick = (target: EventTarget | null) => {
+    const box = boxOf(target)
+    if (!box || box.disabled || box.checked) return
+    box.click()
+    navigator.vibrate?.(10)
+  }
+  const cancel = () => clearTimeout(timer)
+  list.addEventListener('pointerdown', (e) => {
+    cancel()
+    held = false
+    if (e.button) return
+    start = { x: e.clientX, y: e.clientY }
+    timer = window.setTimeout(() => ((held = true), pick(e.target)), 450)
+  })
+  list.addEventListener('pointermove', (e) => {
+    if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 10) cancel()
+  })
+  list.addEventListener('pointerup', cancel)
+  list.addEventListener('pointercancel', cancel)
+  list.addEventListener('contextmenu', (e) => {
+    if (!boxOf(e.target)) return
+    e.preventDefault()
+    cancel()
+    held = true
+    pick(e.target)
+  })
+  list.addEventListener(
+    'click',
+    (e) => {
+      if ((e.target as Element).matches('input')) return
+      const ignore = held && e.detail > 0
+      held = false
+      if (!ignore && !list.classList.contains('selecting')) return
+      e.preventDefault()
+      e.stopPropagation()
+      if (!ignore) boxOf(e.target)?.click()
+    },
+    true,
+  )
+}
+
 const openMenus = new WeakMap<HTMLElement, () => void>()
 
 /** 버튼 옆에 뜨는 상자. 열려 있을 때 버튼을 다시 누르면 닫힙니다. */

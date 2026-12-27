@@ -106,9 +106,6 @@ input:not([type='checkbox']) {
 /* 현재 위치는 늘 한 줄(길면 옆으로 밀기), 버튼은 그 아래 같은 자리에 */
 .crumbs > * { flex: none; }
 .actions { position: fixed; left: 0; right: 0; margin: 0 auto; width: max-content; max-width: calc(100vw - 24px); bottom: calc(16px + env(safe-area-inset-bottom)); display: flex; gap: 14px; align-items: center; padding: 8px 8px 8px 14px; background: color-mix(in srgb, var(--tint) 82%, transparent); border: 1px solid var(--line); border-radius: 99px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.18); z-index: 3; }
-.dots { width: 40px; height: 40px; padding: 0; border-radius: 50%; font-size: 1.4rem; line-height: 1; font-weight: 800; }
-.action-list { display: grid; gap: 6px; }
-.action-list button { text-align: left; padding: 13px 16px; border-radius: 12px; }
 .drive:has(.actions:not([hidden])) .transfers, body:has(.actions:not([hidden])) .toast { bottom: calc(92px + env(safe-area-inset-bottom)); }
 .status { color: var(--dim); }
 .status:empty { display: none; }
@@ -277,7 +274,6 @@ dialog.closing[open]::backdrop { animation: fade-out 0.18s var(--ease) forwards;
 }
 
 .transfers li button.primary { grid-column: 1 / -1; margin-top: 8px; }
-.actions-sheet .sheet-head { background: none; }
 
 /* ── 키보드가 올라오면 그 위로 ── */
 dialog:modal { top: var(--vv-top, 0px); bottom: var(--kb, 0px); max-height: calc(100% - var(--kb, 0px) - var(--vv-top, 0px) - 16px); overflow: auto; transition: top 0.25s var(--ease), bottom 0.25s var(--ease); }
@@ -351,7 +347,7 @@ dialog.settings::backdrop { -webkit-backdrop-filter: none; backdrop-filter: none
 
 /* ── 알약 모양 ── 목록의 줄처럼 칸을 꽉 채우는 버튼은 각자 0을 유지합니다. */
 .refresh { display: block; width: 100%; padding: 11px; margin: 4px 0 8px; font-weight: 600; }
-.action-list button, .menu button { border-radius: 999px; }
+.menu button { border-radius: 999px; }
 .menu { border-radius: 24px; }
 .sort-panel { border-radius: 26px; }
 .segmented, .segmented::before { border-radius: 999px; }
@@ -407,3 +403,16 @@ dialog.settings::backdrop { -webkit-backdrop-filter: none; backdrop-filter: none
 
 /* 상태 안내는 목록과 구분되게 띠로 감쌉니다. */
 .drive main > .status:not(:empty) { margin: 4px 0; padding: 10px 14px; border-radius: 14px; background: var(--tint); color: var(--ink); line-height: 1.4; text-align: center; }
+
+/* 체크박스는 꾹 눌러 고르기 시작하면 나타납니다. 키보드로 옮겨 가면 그때도 보입니다. */
+.files li { position: relative; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.files img { -webkit-user-drag: none; }
+.files:not(.selecting) input[type='checkbox']:not(:focus-visible) { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; pointer-events: none; }
+
+/* ── 고르면 뜨는 막대: + 버튼과 같은 높이로 왼쪽에, 작업을 바로 보여 줍니다 ── */
+.drive .actions { left: 12px; right: 82px; width: auto; max-width: 440px; height: 58px; padding: 4px 6px; gap: 0; bottom: calc(16px + env(safe-area-inset-bottom)); }
+.actions[hidden] { display: none; }
+.actions button { flex: 1; min-width: 0; height: 48px; padding: 0; display: grid; place-items: center; align-content: center; gap: 2px; border: 0; background: none; font-size: 0.6875rem; line-height: 1.2; white-space: nowrap; }
+.actions svg { width: 20px; height: 20px; fill: currentColor; }
+.actions button:disabled { opacity: 0.35; }
+.drive:has(.actions:not([hidden])) .transfers, body:has(.drive .actions:not([hidden])) .toast { bottom: calc(86px + env(safe-area-inset-bottom)); }
