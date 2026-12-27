@@ -52,6 +52,8 @@ export interface Drive {
   range?(item: DriveItem, start: number): Promise<Uint8Array>
   /** 함께 올려 둔 가벼운 미리보기. 없으면 null */
   preview?(item: DriveItem): Promise<Blob | null>
+  /** 미리보기가 없는 파일의 원본을 받았을 때 만들어 붙입니다. 붙이지 않았으면 null */
+  attachPreview?(item: DriveItem, original: File): Promise<DriveItem | null>
   list(
     onBatch: (items: DriveItem[]) => void,
     signal: AbortSignal,

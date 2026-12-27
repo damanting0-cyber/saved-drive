@@ -270,6 +270,28 @@ class TelegramDrive implements Drive {
     }
   }
 
+  async attachPreview(item: DriveItem, original: File): Promise<DriveItem | null> {
+    const msg = await this.message(item)
+    // 전달받은 것은 설명을 고치면 복사본이 생기므로 그대로 둡니다.
+    if (msg.forward || parseCaption(msg.text).preview) return null
+    const preview = await this.uploadPreview(original, new AbortController().signal)
+    if (!preview) return null
+    try {
+      // 만드는 사이 옮겼을 수 있어 지금 설명을 다시 읽습니다.
+      const fresh = await this.fetch(item.id)
+      const old = parseCaption(fresh.text)
+      const text = formatCaption(old.note, old.folder, old.name, old.trashed, preview)
+      if (old.preview || text.length > CAPTION_LIMIT) throw new Error('붙이지 않음')
+      const entities = fresh.entities.filter((e) => e.raw.offset + e.raw.length <= old.note.length).map((e) => e.raw)
+      const next = await this.client.editMessage({ chatId: 'me', message: item.id, text: { text, entities } })
+      this.messages.set(item.id, next)
+      return this.toItem(next)
+    } catch {
+      await this.client.deleteMessagesById('me', [preview]).catch(() => {})
+      return null
+    }
+  }
+
   async preview(item: DriveItem): Promise<Blob | null> {
     if (!item.preview) return null
     const [msg] = await this.client.getMessages('me', [item.preview])

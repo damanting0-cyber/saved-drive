@@ -1,3 +1,4 @@
+import { PREVIEW_PHOTO_OVER, PREVIEW_VIDEO_OVER } from './preview.ts'
 import { canStream, quiet, serveStreams, streamUrl } from './stream.ts'
 import { drag, type DragStart } from './drag.ts'
 import { ask, h, toast } from './dom.ts'
@@ -1312,11 +1313,33 @@ export function showDrive(
   async function content(item: DriveItem, opts: Parameters<typeof toBlob>[2]): Promise<Blob | null> {
     const keep = item.kind === 'image' && !isDemo
     const saved = keep ? await loadPhoto(item.id) : undefined
-    if (saved) return saved
+    if (saved) return (lighten(item, saved), saved)
     if (offline) return null
     const blob = await toBlob(item, drive, opts)
     if (keep) await savePhoto(item.id, blob)
+    lighten(item, blob)
     return blob
+  }
+
+  // 예전에 올린 파일은 원본을 받은 김에 가벼운 미리보기를 만들어 붙입니다. 하나씩, 뒤에서.
+  let lightening: Promise<unknown> = Promise.resolve()
+  const lightened = new Set<number>()
+  function lighten(item: DriveItem, original: Blob) {
+    const over = item.kind === 'image' ? PREVIEW_PHOTO_OVER : item.kind === 'video' ? PREVIEW_VIDEO_OVER : Infinity
+    if (isDemo || offline || item.size <= over || item.preview || item.forwarded || !item.editable) return
+    if (!drive.attachPreview || lightened.has(item.id)) return
+    lightened.add(item.id)
+    lightening = lightening
+      .then(async () => {
+        const current = items.get(item.id)
+        if (!current || current.preview) return
+        const file = new File([original], current.name, { type: mimeOf(current.mime, current.name) })
+        const next = await drive.attachPreview!(current, file)
+        if (!next || !items.has(next.id)) return
+        items.set(next.id, next)
+        persist()
+      })
+      .catch(() => {}) // 못 만들어도 보는 데는 지장이 없습니다.
   }
 
   function preview(item: DriveItem) {
