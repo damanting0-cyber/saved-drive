@@ -312,3 +312,9 @@ body:has(.actions:not([hidden])) .toast { translate: -50% calc(-1 * var(--kb, 0p
 .folder-list .empty { padding: 14px; color: var(--dim); }
 .progress progress { width: 100%; }
 .picker .sheet-head { background: none; }
+
+/* 업로드: 우측 하단에 떠 있는 + 버튼 */
+.fab { position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); width: 58px; height: 58px; padding: 0 0 4px; border-radius: 50%; font-size: 2rem; font-weight: 400; line-height: 1; box-shadow: 0 8px 24px rgb(0 0 0 / 0.25); z-index: 2; translate: 0 calc(-1 * var(--kb, 0px)); }
+.drive:has(.actions:not([hidden])) .fab { display: none; }
+.drive .transfers { bottom: calc(86px + env(safe-area-inset-bottom)); }
+.drive:has(.actions:not([hidden])) .transfers { bottom: calc(92px + env(safe-area-inset-bottom)); }

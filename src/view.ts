@@ -301,7 +301,6 @@ export function showDrive(
         {},
         h('strong', { className: 'brand' }, '저장함'),
         h('div', { className: 'search' }, search, clearSearch),
-        h('button', { className: 'primary', disabled: offline, onclick: () => picker.click() }, '업로드'),
         h('button', { className: 'gear', 'aria-label': '설정', title: '설정', onclick: openSettings }, icon(GEAR)),
       ),
       isDemo
@@ -329,6 +328,7 @@ export function showDrive(
         content_,
         actions,
       ),
+      h('button', { className: 'primary fab', 'aria-label': '업로드', title: '업로드', disabled: offline, onclick: () => picker.click() }, '+'),
       picker,
       transfers.panel,
       drop,
