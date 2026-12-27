@@ -26,6 +26,20 @@ export function openDialog(dialog: HTMLDialogElement) {
   return close
 }
 
+/** 옆으로 넘치는 쪽만 흐리게 합니다. 끝까지 밀면 그쪽은 또렷해집니다. */
+export function fadeEdges(el: Element) {
+  el.classList.toggle('fade-left', el.scrollLeft > 1)
+  el.classList.toggle('fade-right', el.scrollWidth - el.clientWidth - el.scrollLeft > 1)
+}
+let sizes: ResizeObserver | null = null
+export function scrollFade<T extends HTMLElement>(el: T): T {
+  sizes ??= new ResizeObserver((entries) => entries.forEach((e) => fadeEdges(e.target)))
+  el.classList.add('scroll-x')
+  el.addEventListener('scroll', () => fadeEdges(el), { passive: true })
+  sizes.observe(el)
+  return el
+}
+
 const openMenus = new WeakMap<HTMLElement, () => void>()
 
 /** 버튼 옆에 뜨는 상자. 열려 있을 때 버튼을 다시 누르면 닫힙니다. */

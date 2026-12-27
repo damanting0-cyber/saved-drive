@@ -74,9 +74,25 @@ try {
 
   await page.getByLabel('백업_노트북.zip 선택').check()
   await act(page, '삭제')
-  await page.locator('dialog.ask').getByRole('button', { name: '삭제' }).click()
-  await page.getByText('1개를 삭제했습니다.').waitFor()
+  await page.getByText('1개를 휴지통으로 옮겼습니다.').waitFor()
   assert.equal(await page.getByLabel('백업_노트북.zip 선택').count(), 0)
+  // 휴지통: 복원, 다시 버린 뒤 영구 삭제
+  await page.getByRole('button', { name: '설정' }).click()
+  await page.getByRole('button', { name: '휴지통 (1개)' }).click()
+  await page.locator('dialog.trash').getByRole('button', { name: '복원', exact: true }).click()
+  await page.getByText('휴지통이 비어 있습니다.').waitFor()
+  await page.locator('dialog.trash').getByRole('button', { name: '완료' }).click()
+  await page.locator('dialog.trash').waitFor({ state: 'detached' })
+  await page.getByLabel('백업_노트북.zip 선택').check()
+  await act(page, '삭제')
+  await page.getByLabel('백업_노트북.zip 선택').waitFor({ state: 'detached' })
+  await page.getByRole('button', { name: '설정' }).click()
+  await page.getByRole('button', { name: '휴지통 (1개)' }).click()
+  await page.getByRole('button', { name: '휴지통 비우기' }).click()
+  await page.locator('dialog.ask').getByRole('button', { name: '영구 삭제' }).click()
+  await page.getByText('휴지통이 비어 있습니다.').waitFor()
+  await page.locator('dialog.trash').getByRole('button', { name: '완료' }).click()
+  await page.locator('dialog.trash').waitFor({ state: 'detached' })
 
   // 정렬은 사이트 안의 팝업으로
   await page.getByRole('button', { name: '정렬', exact: true }).click()
@@ -104,7 +120,7 @@ try {
   await page.locator('.folder', { hasText: '메모' }).getByRole('button').click()
   await page.getByLabel('장보기 목록 선택').check()
   await act(page, '삭제')
-  await page.locator('dialog.ask').getByRole('button', { name: '삭제' }).click()
+  await page.getByText('1개를 휴지통으로 옮겼습니다.').waitFor()
   await page.locator('.crumbs').getByRole('button', { name: '전체' }).click()
   await page.locator('.folder .name', { hasText: '회사' }).waitFor()
 
@@ -227,7 +243,6 @@ try {
   await page.getByRole('button', { name: '바꾸기', exact: true }).click()
   await page.locator('.files .name', { hasText: '새이름.txt' }).click()
   await page.locator('dialog.preview').getByRole('button', { name: '삭제' }).click()
-  await page.locator('dialog.ask').getByRole('button', { name: '삭제' }).click()
   await page.locator('.files .name', { hasText: '새이름.txt' }).waitFor({ state: 'detached' })
 
   // 뒤로가기: 창을 먼저 닫고, 다음에 이전 폴더로

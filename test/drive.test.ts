@@ -77,3 +77,9 @@ test('요청 제한 문구는 남은 시간을 보여준다', () => {
   assert.match(explain(error), /1분 15초/)
   assert.match(explain({ text: 'FLOOD_WAIT_%d', seconds: 5 }), /5초/)
 })
+
+test('휴지통 표시는 캡션에 남고 되돌리면 사라진다', () => {
+  const text = formatCaption('설명', '업무', 'a.pdf', true)
+  assert.deepEqual(parseCaption(text), { note: '설명', folder: '업무', name: 'a.pdf', trashed: true })
+  assert.equal(formatCaption('설명', '업무', 'a.pdf', false), '설명\n📄 a.pdf\n📁 업무')
+})

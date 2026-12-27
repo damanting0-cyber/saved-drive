@@ -73,6 +73,7 @@ export function createDemoDrive(): Drive {
       return {
         ...item,
         folder: changes.folder ?? item.folder,
+        trashed: changes.trashed ?? item.trashed,
         name: changes.name === undefined ? item.name : cleanName(changes.name) || item.name,
       }
     },

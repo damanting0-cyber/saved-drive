@@ -29,7 +29,7 @@ import {
 import { chooseTarget, savesByShare, share, shareable, toBlob } from './save.ts'
 import { applySettings, loadSettings, type Settings } from './settings.ts'
 import { createTransfers } from './transfers.ts'
-import { openDialog, popover, popupMenu, segmented, toggle } from './ui.ts'
+import { openDialog, fadeEdges, popover, popupMenu, scrollFade, segmented, toggle } from './ui.ts'
 
 const KINDS: Record<Kind, { label: string; badge: string }> = {
   image: { label: '사진', badge: '사진' },
@@ -128,8 +128,10 @@ export function showDrive(
 
   const transfers = createTransfers()
 
-  const files = () => [...items.values()].filter((i) => !i.marker)
-  const allFolders = () => [...new Set([...items.values()].map((i) => i.folder))]
+  const live = () => [...items.values()].filter((i) => !i.trashed) // 휴지통에 없는 것
+  const files = () => live().filter((i) => !i.marker)
+  const allFolders = () => [...new Set(live().map((i) => i.folder))]
+  const trash = () => [...items.values()].filter((i) => i.trashed)
 
   function persist() {
     if (isDemo || offline || !loaded || busy) return
@@ -198,6 +200,7 @@ export function showDrive(
   const shelf = h('section', { className: 'shelf', 'aria-label': '종류별 용량' })
   const crumbs = h('nav', { className: 'crumbs', 'aria-label': '현재 폴더' })
   const actions = h('div', { className: 'actions' })
+  scrollFade(crumbs)
   const list = h('ul', { className: 'files' })
   const more = h('button', { className: 'more', hidden: true, onclick: () => ((limit += PAGE), render()) }, '더 보기')
   const status = h('p', { className: 'status', role: 'status' })
@@ -298,6 +301,7 @@ export function showDrive(
         { className: 'refresh', onclick: () => (offline ? location.reload() : (close(), refresh())) },
         offline ? '다시 연결' : '새로고침',
       ),
+      h('button', { className: 'refresh', onclick: () => (close(), openTrash()) }, `휴지통 (${trash().length}개)`),
       h(
         'section',
         {},
@@ -509,6 +513,7 @@ export function showDrive(
       crumbs.append('/', h('button', { className: 'link', onclick: go(parts.slice(0, i + 1).join('/')) }, part)),
     )
     crumbs.scrollLeft = crumbs.scrollWidth // 깊은 폴더는 끝(지금 위치)이 보이게
+    fadeEdges(crumbs)
     backButton.hidden = !folder
     folderMenu.hidden = !folder || offline
     folderMenu.disabled = busy
@@ -542,7 +547,7 @@ export function showDrive(
         'button',
         { className: 'open', onclick: () => preview(item) },
         thumb,
-        h('span', { className: 'name', title: item.name }, item.name),
+        scrollFade(h('span', { className: 'name', title: item.name }, item.name)),
         h(
           'small',
           {},
@@ -555,7 +560,7 @@ export function showDrive(
 
   /** 폴더의 정렬 기준: 안의 파일 크기 합과 가장 최근 날짜 */
   function folderInfo(path: string) {
-    const inside = [...items.values()].filter((i) => inFolder(i.folder, path))
+    const inside = live().filter((i) => inFolder(i.folder, path))
     const real = inside.filter((i) => !i.marker && (!kind || i.kind === kind))
     return {
       path,
@@ -590,7 +595,7 @@ export function showDrive(
         'button',
         { className: 'open', onclick: () => openFolder(path) },
         h('span', { className: 'thumb' }, folderIcon() as unknown as Node),
-        h('span', { className: 'name', title: name }, name),
+        scrollFade(h('span', { className: 'name', title: name }, name)),
         h('small', {}, where + (count ? `${count}개, ${formatSize(size)}` : '비어 있음')),
       ),
     )
@@ -856,7 +861,7 @@ export function showDrive(
   /** 여러 항목을 순서대로 바꿉니다. 실패하면 멈추고 어디까지 됐는지 알려 줍니다. */
   async function apply(
     targets: DriveItem[],
-    change: (i: DriveItem) => { folder?: string; name?: string },
+    change: (i: DriveItem) => { folder?: string; name?: string; trashed?: boolean },
     progress?: string, // 주면 ‘이동 중… N / N’ 창을 띄웁니다.
   ): Promise<boolean> {
     if (busy) {
@@ -864,7 +869,7 @@ export function showDrive(
       return false
     }
     // 이미 원하는 상태인 항목은 건드리지 않습니다(전달 메시지의 불필요한 복사 방지).
-    targets = targets.filter((i) => Object.entries(change(i)).some(([key, value]) => i[key as 'folder' | 'name'] !== value))
+    targets = targets.filter((i) => Object.entries(change(i)).some(([key, value]) => i[key as 'folder' | 'name' | 'trashed'] !== value))
     const forwarded = targets.filter((i) => i.forwarded).length
     if (forwarded) {
       const ok = await ask({
@@ -972,11 +977,11 @@ export function showDrive(
     }
     const parent = (p: string) => p.split('/').slice(0, -1).join('/')
     // 없애는 폴더(상위로 합치는 것)의 표시 메시지는 옮기지 않고 지웁니다.
-    const doomed = [...items.values()].filter(
+    const doomed = live().filter(
       (i) => i.marker && moves.some(([from, dest]) => i.folder === from && dest === parent(from)),
     )
     const apart = new Set([...doomed, ...files, ...skip].map((i) => i.id)) // 따로 처리하는 것
-    const inside = [...items.values()].filter((i) => !apart.has(i.id) && moves.some(([from]) => inFolder(i.folder, from)))
+    const inside = live().filter((i) => !apart.has(i.id) && moves.some(([from]) => inFolder(i.folder, from)))
     const stuck = inside.filter((i) => !i.editable)
     if (stuck.length) {
       toast(`스티커·원형 영상 ${stuck.length}개는 옮길 수 없어 폴더를 바꾸지 않았습니다.`)
@@ -1023,40 +1028,115 @@ export function showDrive(
     if (await relocate([[from, parent]])) openFolder(parent)
   }
 
+  /** 삭제는 휴지통으로 옮깁니다. 설명을 달 수 없는 스티커·원형 영상만 바로 지웁니다. */
   async function remove(chosen: DriveItem[], folders: string[] = []) {
+    const keep = chosen.filter((i) => i.editable)
+    const gone = chosen.filter((i) => !i.editable)
     const inside = withContents([], folders).filter((i) => !chosen.some((c) => c.id === i.id)).length
-    const message = [
-      chosen.length ? `파일 ${chosen.length}개는 텔레그램 저장된 메시지에서도 지워지며 되돌릴 수 없습니다.` : '',
-      folders.length
-        ? `폴더 ${folders.length}개를 없앱니다.${inside ? ` 안에 있는 파일 ${inside}개는 지우지 않고 지금 폴더로 옮깁니다.` : ''}`
-        : '',
-    ]
-    const ok = await ask({
-      title: `${chosen.length + folders.length}개를 삭제할까요?`,
-      message: message.filter(Boolean).join(' '),
-      ok: '삭제',
-      danger: true,
-    })
-    if (ok === null) return
+    if (folders.length || gone.length) {
+      const message = [
+        keep.length ? `파일 ${keep.length}개는 휴지통으로 옮깁니다.` : '',
+        gone.length ? `스티커·원형 영상 ${gone.length}개는 휴지통에 넣을 수 없어 영구 삭제합니다.` : '',
+        folders.length
+          ? `폴더 ${folders.length}개를 없앱니다.${inside ? ` 안에 있는 파일 ${inside}개는 지우지 않고 지금 폴더로 옮깁니다.` : ''}`
+          : '',
+      ]
+      const ok = await ask({
+        title: `${chosen.length + folders.length}개를 삭제할까요?`,
+        message: message.filter(Boolean).join(' '),
+        ok: '삭제',
+        danger: true,
+      })
+      if (ok === null) return
+    }
     // 폴더를 먼저 정리합니다. 중간에 취소하면 아무 파일도 지워지지 않습니다.
     const here = folder
     if (folders.length && !(await relocate(folders.map((f): [string, string] => [f, here]), [], '', chosen))) return
     if (!chosen.length) return toast(`폴더 ${folders.length}개를 삭제했습니다.`)
+    if (keep.length && !(await apply(keep, () => ({ trashed: true }), keep.length > 1 ? '휴지통으로 이동' : undefined))) return
+    if (gone.length && !(await destroy(gone))) return
+    clearSelection()
+    render()
+    toast(`${keep.length ? `${keep.length}개를 휴지통으로 옮겼습니다.` : `${gone.length}개를 삭제했습니다.`}`)
+  }
+
+  /** 텔레그램에서 완전히 지웁니다. */
+  async function destroy(targets: DriveItem[]): Promise<boolean> {
+    if (busy) {
+      toast('목록을 불러오는 중입니다. 끝난 뒤 다시 해 주세요.')
+      return false
+    }
     loading.abort() // 지우는 중에 뒤에서 받던 목록이 되살리지 않게 합니다.
     loading = new AbortController()
     try {
-      await drive.remove(chosen)
-      for (const i of chosen) {
-        removePhoto(i.id)
-        removeThumb(i.id)
-        items.delete(i.id)
-        selected.delete(i.id)
+      await drive.remove(targets)
+      for (const item of targets) {
+        items.delete(item.id)
+        selected.delete(item.id)
+        removePhoto(item.id)
+        removeThumb(item.id)
       }
       render()
-      toast(`${chosen.length + folders.length}개를 삭제했습니다.`)
+      return true
     } catch (e) {
       toast(`삭제하지 못했습니다. ${explain(e)} 새로고침해 확인해 주세요.`)
+      return false
     }
+  }
+
+  function openTrash() {
+    let close = () => {}
+    const body = h('div', {})
+    const restore = async (targets: DriveItem[]) => {
+      await apply(targets, () => ({ trashed: false }), targets.length > 1 ? '복원' : undefined)
+      draw()
+    }
+    const purge = async (targets: DriveItem[]) => {
+      const ok = await ask({
+        title: `${targets.length}개를 영구 삭제할까요?`,
+        message: '텔레그램 저장된 메시지에서도 지워지며 되돌릴 수 없습니다.',
+        ok: '영구 삭제',
+        danger: true,
+      })
+      if (ok === null) return
+      await destroy(targets)
+      draw()
+    }
+    function draw() {
+      const all = trash().sort((a, b) => b.date - a.date)
+      const size = all.reduce((sum, i) => sum + i.size, 0)
+      const button = (label: string, run: () => void, className = '') =>
+        h('button', { className, disabled: offline, onclick: run }, label)
+      body.replaceChildren(
+        all.length
+          ? h('div', { className: 'row' }, button('모두 복원', () => restore(all)), button('휴지통 비우기', () => purge(all), 'danger'))
+          : h('p', {}, '휴지통이 비어 있습니다.'),
+        all.length ? h('p', { className: 'status' }, `${all.length}개, ${formatSize(size)}`) : '',
+        h(
+          'ul',
+          { className: 'trash-list' },
+          ...all.slice(0, PAGE).map((item) =>
+            h(
+              'li',
+              {},
+              h('span', { className: 'name' }, item.name),
+              h('small', {}, `${formatSize(item.size)}${item.folder ? `, ${item.folder}` : ''}`),
+              button('복원', () => restore([item])),
+              button('삭제', () => purge([item]), 'danger'),
+            ),
+          ),
+        ),
+      )
+      body.querySelectorAll<HTMLElement>('.trash-list .name').forEach(scrollFade)
+    }
+    const dialog = h(
+      'dialog',
+      { className: 'sheet trash', 'aria-label': '휴지통' },
+      h('div', { className: 'sheet-head' }, h('h2', {}, '휴지통'), h('button', { className: 'link', onclick: () => close() }, '완료')),
+      body,
+    )
+    draw()
+    close = openDialog(dialog)
   }
 
   /** 전에 열어 본 사진은 저장본을 쓰고, 처음이면 받아서 남깁니다. */

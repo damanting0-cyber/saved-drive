@@ -14,6 +14,7 @@ export interface DriveItem {
   mime: string
   forwarded: boolean // 전달받은 메시지는 수정 대신 복사본을 만듭니다
   editable: boolean // 스티커·원형 영상은 캡션을 달 수 없음
+  trashed?: boolean // 휴지통에 있음. 메시지는 남아 있어 되돌릴 수 있습니다.
   marker?: boolean // 빈 폴더를 다른 기기에도 보이게 하는 '📁 경로' 메시지. 파일이 아닙니다.
 }
 
@@ -43,7 +44,7 @@ export interface Drive {
   createFolder(path: string): Promise<DriveItem>
   upload(file: File, folder: string, opts: TransferOptions): Promise<DriveItem>
   download(item: DriveItem, sink: (chunk: Uint8Array) => Promise<void>, opts: TransferOptions): Promise<void>
-  update(item: DriveItem, changes: { folder?: string; name?: string }): Promise<DriveItem>
+  update(item: DriveItem, changes: { folder?: string; name?: string; trashed?: boolean }): Promise<DriveItem>
   remove(items: DriveItem[]): Promise<void>
   logOut(): Promise<void>
 }
@@ -63,24 +64,29 @@ export function cleanName(name: string): string {
   return name.replace(/[\r\n/\\]+/g, ' ').trim()
 }
 
-export function parseCaption(text: string): { note: string; folder: string; name: string } {
+const TRASH_LINE = '🗑 휴지통'
+
+export function parseCaption(text: string): { note: string; folder: string; name: string; trashed?: boolean } {
   const lines = text.split('\n')
   let folder = ''
   let name = ''
+  let trashed = false
   while (lines.length) {
     const last = lines[lines.length - 1]
-    if (!folder && last.startsWith(FOLDER_TAG)) folder = cleanFolder(last.slice(FOLDER_TAG.length))
+    if (!trashed && last === TRASH_LINE) trashed = true
+    else if (!folder && last.startsWith(FOLDER_TAG)) folder = cleanFolder(last.slice(FOLDER_TAG.length))
     else if (!name && last.startsWith(NAME_TAG)) name = cleanName(last.slice(NAME_TAG.length))
     else break
     lines.pop()
   }
-  return { note: lines.join('\n'), folder, name }
+  return { note: lines.join('\n'), folder, name, ...(trashed && { trashed }) }
 }
 
-export function formatCaption(note: string, folder: string, name: string): string {
+export function formatCaption(note: string, folder: string, name: string, trashed = false): string {
   const tags = []
   if (name) tags.push(NAME_TAG + name)
   if (folder) tags.push(FOLDER_TAG + folder)
+  if (trashed) tags.push(TRASH_LINE)
   return [note, ...tags].filter(Boolean).join('\n')
 }
 

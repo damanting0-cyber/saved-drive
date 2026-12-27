@@ -101,13 +101,14 @@ class TelegramDrive implements Drive {
       note: meta.note,
       date: msg.date.getTime(),
       forwarded: msg.forward !== null,
+      ...(meta.trashed && { trashed: true }),
       editable: true,
     }
     let item: DriveItem
     if (!media || media.type === 'webpage') {
       if (!msg.text) return null
       // 폴더 태그만 있는 글은 폴더 자체를 뜻합니다.
-      if (meta.folder && !meta.note && !meta.name) {
+      if (meta.folder && !meta.note && !meta.name && !meta.trashed) {
         this.messages.set(msg.id, msg)
         return { ...base, kind: 'note', name: meta.folder, size: 0, mime: 'text/plain', marker: true }
       }
@@ -255,13 +256,13 @@ class TelegramDrive implements Drive {
     })
   }
 
-  async update(item: DriveItem, changes: { folder?: string; name?: string }): Promise<DriveItem> {
+  async update(item: DriveItem, changes: { folder?: string; name?: string; trashed?: boolean }): Promise<DriveItem> {
     if (!item.editable) throw new Error('스티커와 원형 영상은 옮기거나 이름을 바꿀 수 없습니다.')
     const msg = await this.message(item)
     const old = parseCaption(msg.text)
     const folder = changes.folder ?? old.folder
     const name = changes.name === undefined ? old.name : cleanName(changes.name)
-    const text = formatCaption(old.note, folder, name)
+    const text = formatCaption(old.note, folder, name, changes.trashed ?? old.trashed)
     // 바뀐 것이 없으면 텔레그램이 수정을 거절하므로 그대로 둡니다.
     if (text === msg.text) return item
     const isNote = this.fileOf(msg) === null
