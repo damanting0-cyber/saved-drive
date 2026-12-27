@@ -289,13 +289,14 @@ export function showDrive(
       { className: 'sheet settings', 'aria-label': '설정' },
       h('div', { className: 'sheet-head' }, h('h2', {}, '설정'), h('button', { className: 'link', onclick: () => close() }, '완료')),
       h(
+        'button',
+        { className: 'refresh', onclick: () => (offline ? location.reload() : (close(), refresh())) },
+        offline ? '다시 연결' : '새로고침',
+      ),
+      h(
         'section',
         {},
-        segmented('보기', [['list', '목록'], ['grid', '바둑판']], settings.view, (view) => change({ view })),
         segmented('바둑판 크기', [['small', '작게'], ['medium', '보통'], ['large', '크게']], settings.tile, (tile) => change({ tile })),
-        segmented('정렬', SORTS.map(([key, label]): [Settings['sort'], string] => [key, label]), settings.sort, (sort) => change({ sort })),
-        toggle('정렬 순서 뒤집기', settings.reverse, (reverse) => change({ reverse })),
-        segmented('폴더 위치', [['top', '위'], ['bottom', '아래'], ['mixed', '섞기']], settings.folders, (folders) => change({ folders })),
         toggle('파일 크기·날짜 표시', settings.info, (info) => change({ info })),
       ),
       h(
@@ -312,11 +313,6 @@ export function showDrive(
         h(
           'div',
           { className: 'row' },
-          h(
-            'button',
-            { onclick: () => (offline ? location.reload() : (close(), refresh())) },
-            offline ? '다시 연결' : '새로고침',
-          ),
           h('button', { className: 'danger', disabled: offline, onclick: () => (close(), logOut()) }, isDemo ? '체험 끝내기' : '로그아웃'),
         ),
       ),

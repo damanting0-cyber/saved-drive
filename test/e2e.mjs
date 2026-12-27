@@ -100,8 +100,9 @@ try {
   await page.locator('.folder .name', { hasText: '회사' }).waitFor()
 
   // 설정: 바둑판, 어두운 테마, 새로고침해도 유지
+  await page.getByRole('button', { name: '보기 방식' }).click()
+  await page.getByRole('menuitemradio', { name: '바둑판' }).click()
   await page.getByRole('button', { name: '설정' }).click()
-  await page.getByRole('radio', { name: '바둑판' }).click()
   await page.getByRole('radio', { name: '어둡게' }).click()
   await page.waitForTimeout(600)
   if (shots) await page.screenshot({ path: `${shots}/settings.png` })
@@ -200,13 +201,14 @@ try {
   await page.getByRole('button', { name: '검색어 지우기' }).click()
   assert.deepEqual(await names(), before)
   // 폴더 위치: 아래
-  await page.getByRole('button', { name: '설정' }).click()
-  await page.getByRole('dialog', { name: '설정' }).getByText('아래', { exact: true }).click()
-  await page.getByRole('button', { name: '완료' }).click()
+  await page.getByRole('button', { name: '정렬', exact: true }).click()
+  await page.getByRole('radio', { name: '아래' }).click()
+  await page.getByRole('button', { name: '정렬', exact: true }).click()
   await page.locator('.files li:last-child.folder').waitFor()
-  await page.getByRole('button', { name: '설정' }).click()
-  await page.getByRole('dialog', { name: '설정' }).getByText('위', { exact: true }).click()
-  await page.getByRole('button', { name: '완료' }).click()
+  await page.locator('.sort-panel').waitFor({ state: 'detached' })
+  await page.getByRole('button', { name: '정렬', exact: true }).click()
+  await page.getByRole('radio', { name: '위' }).click()
+  await page.getByRole('button', { name: '정렬', exact: true }).click()
   await page.locator('.files li:first-child.folder').waitFor()
 
   // 파일을 열면 이름 바꾸기·삭제 가능

@@ -35,8 +35,8 @@ button, input { font: inherit; color: inherit; }
 button {
   border: 1px solid var(--line);
   background: var(--sheet);
-  border-radius: 8px;
-  padding: 7px 14px;
+  border-radius: 999px; /* 알약 모양 */
+  padding: 7px 16px;
   cursor: pointer;
   white-space: nowrap;
 }
@@ -351,3 +351,14 @@ body:has(.actions:not([hidden])) .toast { translate: -50% calc(-1 * var(--kb, 0p
 dialog.settings::backdrop { -webkit-backdrop-filter: none; backdrop-filter: none; }
 .menu .segmented button { justify-content: center; text-align: center; padding-inline: 4px; }
 .menu .segmented button::after { content: none; }
+
+/* ── 알약 모양 ── 목록의 줄처럼 칸을 꽉 채우는 버튼은 각자 0을 유지합니다. */
+.refresh { display: block; width: 100%; padding: 11px; margin: 4px 0 8px; font-weight: 600; }
+.action-list button, .menu button { border-radius: 999px; }
+.menu { border-radius: 24px; }
+.sort-panel { border-radius: 26px; }
+.segmented, .segmented::before { border-radius: 999px; }
+.add.open { border-radius: 30px; }
+.add-menu button { border-radius: 999px; padding-inline: 18px; }
+header input[type='search'] { border-radius: 999px; padding-inline: 16px; }
+.settings .sheet-head { background: transparent; -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
