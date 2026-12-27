@@ -39,7 +39,8 @@ const KINDS: Record<Kind, { label: string; badge: string }> = {
   note: { label: '메모', badge: '메모' },
 }
 const PAGE = 200
-const FULL_SYNC_EVERY = 10 * 60_000
+const FULL_SYNC_EVERY = 30 * 60_000
+const FULL_SYNCED = 'saved-drive-full-sync' // 마지막으로 전체 목록을 받은 시각
 // 미리보기는 파일 전체를 메모리에 올리므로 크기를 제한합니다.
 const PREVIEW_LIMITS = { image: 200, video: 300, audio: 200, pdf: 100, text: 5 }
 const HEAD_BYTES = 3 * 1024 * 1024 // 썸네일 없는 영상에서 장면을 뽑으려고 받는 앞부분
@@ -769,7 +770,8 @@ export function showDrive(
     const current = (loading = new AbortController())
     const seen = new Set<number>()
     const before = new Set(items.keys()) // 불러오는 사이 올린 파일은 지우지 않습니다.
-    status.textContent = cached.length ? '최신 목록을 확인하는 중…' : '저장된 메시지를 불러오는 중…'
+    const loadingText = cached.length ? '최신 목록을 확인하는 중…' : '저장된 메시지를 불러오는 중…'
+    status.textContent = loadingText
     busy = true
     try {
       await drive.list((batch) => {
@@ -778,12 +780,15 @@ export function showDrive(
           items.set(item.id, item)
           seen.add(item.id)
         }
-        if (!cached.length) status.textContent = `저장된 메시지를 불러오는 중… ${seen.size}개`
+        status.textContent = cached.length ? loadingText : `저장된 메시지를 불러오는 중… ${seen.size}개`
         render()
-      }, current.signal)
+      }, current.signal, 0, (seconds) => {
+        status.textContent = `텔레그램 요청 제한으로 ${seconds}초 뒤 이어서 받습니다…`
+      })
       if (current.signal.aborted) return
       for (const id of before) if (!seen.has(id)) items.delete(id)
       syncedAt = fullSyncedAt = Date.now()
+      if (!isDemo && !offline) localStorage.setItem(FULL_SYNCED, String(fullSyncedAt))
       busy = false
       loaded = true
       // 기억해 둔 폴더가 그사이 없어졌으면 처음으로 갑니다.
@@ -1221,6 +1226,7 @@ export function showDrive(
       clearTimeout(saveTimer)
       await clearOfflineData()
       localStorage.removeItem(DRAFTS)
+      localStorage.removeItem(FULL_SYNCED)
       onFolder('')
       location.reload()
     } catch (e) {
@@ -1272,5 +1278,11 @@ export function showDrive(
 
   render()
   window.scrollTo(0, 0) // 로그인 화면에서 내려가 있던 위치를 되돌립니다.
-  refresh()
+  // 방금 전체를 받았으면 다시 열 때는 새 파일만 확인합니다. 매번 전부 받으면 요청이 제한됩니다.
+  const last = Number(localStorage.getItem(FULL_SYNCED))
+  if (cached.length && Date.now() - last < FULL_SYNC_EVERY) {
+    fullSyncedAt = last
+    loaded = true
+    syncNew()
+  } else refresh()
 }

@@ -30,7 +30,12 @@ export interface TransferOptions {
 export interface Drive {
   account: Account
   /** newerThan을 주면 그 메시지보다 새로운 것만 불러옵니다. */
-  list(onBatch: (items: DriveItem[]) => void, signal: AbortSignal, newerThan?: number): Promise<void>
+  list(
+    onBatch: (items: DriveItem[]) => void,
+    signal: AbortSignal,
+    newerThan?: number,
+    onWait?: (seconds: number) => void, // 주면 요청 제한에 걸려도 기다렸다가 이어서 받습니다.
+  ): Promise<void>
   /** large: 미리보기용으로 가장 쓸 만한 작은 이미지 */
   thumbnail(item: DriveItem, large?: boolean): Promise<Blob | null>
   /** 파일의 앞부분만 받습니다. 영상 썸네일을 만들 때 씁니다. */

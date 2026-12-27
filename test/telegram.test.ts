@@ -98,3 +98,24 @@ test('새 폴더는 텔레그램에 남긴다', async () => {
   assert.deepEqual(calls, [['sendText', '📁 여행']])
   assert.equal(marker.marker, true)
 })
+
+test('요청 제한에 걸리면 기다렸다가 받던 데서 잇는다', async () => {
+  const offsets: unknown[] = []
+  const at = (id: number) => ({ id, text: `메모 ${id}`, entities: [], media: null, forward: null, date: new Date(id * 1000) })
+  const client = {
+    getMe: async () => ({ displayName: 'x', isPremium: false }),
+    async *iterHistory(_: string, { offset }: { offset?: { id: number } }) {
+      offsets.push(offset)
+      if (offsets.length > 1) return void (yield at(1))
+      yield at(2)
+      throw { text: 'FLOOD_WAIT_%d', seconds: 1 }
+    },
+  }
+  const drive = await openDrive(client as never)
+  const ids: number[] = []
+  const waits: number[] = []
+  await drive.list((b) => ids.push(...b.map((i) => i.id)), new AbortController().signal, 0, (s) => waits.push(s))
+  assert.deepEqual(ids, [2, 1])
+  assert.deepEqual(offsets, [undefined, { id: 2, date: 2 }])
+  assert.deepEqual(waits, [2, 1])
+})

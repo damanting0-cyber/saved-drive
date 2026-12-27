@@ -55,18 +55,41 @@ class TelegramDrive implements Drive {
     this.account = account
   }
 
-  async list(onBatch: (items: DriveItem[]) => void, signal: AbortSignal, newerThan = 0): Promise<void> {
+  async list(
+    onBatch: (items: DriveItem[]) => void,
+    signal: AbortSignal,
+    newerThan = 0,
+    onWait?: (seconds: number) => void,
+  ): Promise<void> {
     let batch: DriveItem[] = []
-    for await (const msg of this.client.iterHistory('me', { minId: newerThan })) {
-      if (signal.aborted) return
-      const item = this.toItem(msg)
-      if (item) batch.push(item)
-      if (batch.length >= 100) {
-        onBatch(batch)
-        batch = []
+    const flush = () => {
+      onBatch(batch)
+      batch = []
+    }
+    let offset: { id: number; date: number } | undefined // 어디까지 받았는지
+    for (;;) {
+      try {
+        for await (const msg of this.client.iterHistory('me', { minId: newerThan, offset })) {
+          if (signal.aborted) return
+          offset = { id: msg.id, date: Math.floor(msg.date.getTime() / 1000) }
+          const item = this.toItem(msg)
+          if (item) batch.push(item)
+          if (batch.length >= 100) flush()
+        }
+        break
+      } catch (e) {
+        const { text, seconds } = e as { text?: unknown; seconds?: number }
+        // 처음부터 다시 받으면 또 걸리므로, 기다렸다가 받던 데서 잇습니다.
+        if (!onWait || !String(text).startsWith('FLOOD_WAIT') || !seconds || seconds > 600) throw e
+        flush()
+        for (let left = seconds + 1; left > 0; left--) {
+          onWait(left)
+          await new Promise((r) => setTimeout(r, 1000))
+          if (signal.aborted) return
+        }
       }
     }
-    onBatch(batch)
+    flush()
   }
 
   private toItem(msg: Message): DriveItem | null {
