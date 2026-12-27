@@ -8,8 +8,7 @@ import {
   type Account,
   type Drive,
   type DriveItem,
-  type TransferOptions,
-} from './drive.ts'
+  type TransferOptions, GoneError, RejectedError } from './drive.ts'
 import { videoFrame } from './frame.ts'
 
 const STORAGE = 'saved-drive-session'
@@ -147,7 +146,10 @@ class TelegramDrive implements Drive {
 
   private async fetch(id: number): Promise<Message> {
     const [msg] = await this.client.getMessages('me', [id])
-    if (!msg) throw new Error('텔레그램에서 이미 지워진 파일입니다.')
+    if (!msg) {
+      this.messages.delete(id)
+      throw new GoneError()
+    }
     this.messages.set(id, msg)
     return msg
   }
@@ -257,6 +259,24 @@ class TelegramDrive implements Drive {
   }
 
   async update(item: DriveItem, changes: { folder?: string; name?: string; trashed?: boolean }): Promise<DriveItem> {
+    try {
+      return await this.edit(item, changes)
+    } catch (e) {
+      if ((e as { text?: unknown })?.text !== 'MESSAGE_ID_INVALID') throw e
+      // 연달아 고치면 잠깐 거절하기도 하고, 기억해 둔 내용이 낡았을 수도 있습니다.
+      // 조금 쉬고 새로 받아(지워졌으면 GoneError) 한 번 더 해 봅니다.
+      await new Promise((r) => setTimeout(r, 2000))
+      await this.fetch(item.id)
+      try {
+        return await this.edit(item, changes)
+      } catch (again) {
+        if ((again as { text?: unknown })?.text !== 'MESSAGE_ID_INVALID') throw again
+        throw new RejectedError()
+      }
+    }
+  }
+
+  private async edit(item: DriveItem, changes: { folder?: string; name?: string; trashed?: boolean }): Promise<DriveItem> {
     if (!item.editable) throw new Error('스티커와 원형 영상은 옮기거나 이름을 바꿀 수 없습니다.')
     const msg = await this.message(item)
     const old = parseCaption(msg.text)

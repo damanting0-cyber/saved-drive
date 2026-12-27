@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { openDrive } from '../src/telegram.ts'
-import type { DriveItem } from '../src/drive.ts'
+import { GoneError, type DriveItem } from '../src/drive.ts'
 
 // 텔레그램에 접속하지 않고, 어떤 요청을 보내는지만 확인합니다.
 async function setup(message: Record<string, unknown>) {
@@ -118,4 +118,43 @@ test('요청 제한에 걸리면 기다렸다가 받던 데서 잇는다', async
   assert.deepEqual(ids, [2, 1])
   assert.deepEqual(offsets, [undefined, { id: 2, date: 2 }])
   assert.deepEqual(waits, [2, 1])
+})
+
+test('텔레그램에 없는 메시지는 GoneError', async () => {
+  const gone = async () => {
+    throw { text: 'MESSAGE_ID_INVALID' }
+  }
+  const client = {
+    getMe: async () => ({ displayName: 'x', isPremium: false }),
+    async *iterHistory() {
+      yield { id: 7, text: '메모', entities: [], media: null, forward: null, date: new Date(0) }
+    },
+    editMessage: gone,
+    getMessages: async () => [null],
+  }
+  const drive = await openDrive(client as never)
+  let item!: DriveItem
+  await drive.list((b) => (item = b[0]), new AbortController().signal)
+  await assert.rejects(drive.update(item, { folder: '업무' }), GoneError)
+})
+
+test('잠깐 거절당하면 쉬었다가 다시 고친다', async () => {
+  let tries = 0
+  const msg = { id: 7, text: '메모', entities: [], media: null, forward: null, date: new Date(0) }
+  const client = {
+    getMe: async () => ({ displayName: 'x', isPremium: false }),
+    async *iterHistory() {
+      yield msg
+    },
+    getMessages: async () => [msg],
+    editMessage: async (p: { text: { text: string } }) => {
+      if (++tries === 1) throw { text: 'MESSAGE_ID_INVALID' }
+      return { ...msg, text: p.text.text }
+    },
+  }
+  const drive = await openDrive(client as never)
+  let item!: DriveItem
+  await drive.list((b) => (item = b[0]), new AbortController().signal)
+  assert.equal((await drive.update(item, { folder: '업무' })).folder, '업무')
+  assert.equal(tries, 2)
 })

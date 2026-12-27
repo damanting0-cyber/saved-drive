@@ -3,6 +3,20 @@
 
 export type Kind = 'image' | 'video' | 'audio' | 'document' | 'note'
 
+/** 목록에는 있지만 텔레그램에서는 이미 지워진 메시지 */
+export class GoneError extends Error {
+  constructor() {
+    super('텔레그램에서 이미 지워진 파일입니다.')
+  }
+}
+
+/** 메시지는 있는데 텔레그램이 수정을 거절함. 그 파일만 건너뜁니다. */
+export class RejectedError extends Error {
+  constructor() {
+    super('텔레그램이 수정을 거절했습니다.')
+  }
+}
+
 export interface DriveItem {
   id: number
   kind: Kind

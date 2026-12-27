@@ -10,8 +10,7 @@ import {
   previewType,
   type Drive,
   type DriveItem,
-  type Kind,
-} from './drive.ts'
+  type Kind, GoneError, RejectedError } from './drive.ts'
 import { videoFrame } from './frame.ts'
 import { pickFolder, progressDialog } from './picker.ts'
 import { watchBack } from './back.ts'
@@ -874,6 +873,9 @@ export function showDrive(
   }
 
   /** 여러 항목을 순서대로 바꿉니다. 실패하면 멈추고 어디까지 됐는지 알려 줍니다. */
+  let gone = 0 // 방금 바꾸는 중에, 텔레그램에 이미 없어서 목록에서 뺀 개수
+  const goneNote = () => (gone ? ` ${gone}개는 텔레그램에 이미 없어 목록에서 뺐습니다.` : '')
+
   async function apply(
     targets: DriveItem[],
     change: (i: DriveItem) => { folder?: string; name?: string; trashed?: boolean },
@@ -898,8 +900,10 @@ export function showDrive(
     loading = new AbortController()
     busy = changing = true
     let done = 0
+    let skipped = 0 // 거절당한 것
     let failure = ''
     let cause: unknown
+    gone = 0
     const modal = progress && targets.length ? progressDialog(progress, targets.length) : null
     for (const item of targets) {
       if (!modal) status.textContent = `변경하는 중… ${done + 1}/${targets.length}`
@@ -911,11 +915,23 @@ export function showDrive(
         done++
         modal?.update(done)
       } catch (e) {
-        failure = `${targets.length}개 중 ${done}개만 바꿨습니다.`
-        cause = e
-        break
+        // 한 파일의 문제면 빼고 계속합니다. 요청 제한이나 끊김처럼 다 막히는 것만 멈춥니다.
+        if (e instanceof GoneError) {
+          items.delete(item.id)
+          selected.delete(item.id)
+          gone++
+        } else if (e instanceof RejectedError) {
+          skipped++
+          cause = e
+        } else {
+          cause = e
+          failure = 'stopped'
+          break
+        }
+        modal?.update(done + gone + skipped)
       }
     }
+    if (failure || skipped) failure = `${targets.length}개 중 ${done}개만 바꿨습니다.${goneNote()}`
     await modal?.close(!failure)
     busy = changing = false
     render()
@@ -1000,7 +1016,7 @@ export function showDrive(
       .filter(([from, dest]) => from !== dest)
     if (!(await relocate(moves, movable, to, [], '이동'))) return
     const skipped = chosen.length - movable.length
-    toast(`${movable.length + folders.length}개를 ‘${to || '최상위'}’ 폴더로 옮겼습니다.${skipped ? ` 스티커·원형 영상 ${skipped}개는 옮길 수 없습니다.` : ''}`)
+    toast(`${movable.length + folders.length - gone}개를 ‘${to || '최상위'}’ 폴더로 옮겼습니다.${goneNote()}${skipped ? ` 스티커·원형 영상 ${skipped}개는 옮길 수 없습니다.` : ''}`)
   }
 
   async function rename(item: DriveItem) {
@@ -1074,12 +1090,12 @@ export function showDrive(
   /** 삭제는 휴지통으로 옮깁니다. 설명을 달 수 없는 스티커·원형 영상만 바로 지웁니다. */
   async function remove(chosen: DriveItem[], folders: string[] = []) {
     const keep = chosen.filter((i) => i.editable)
-    const gone = chosen.filter((i) => !i.editable)
+    const fixed = chosen.filter((i) => !i.editable)
     const inside = withContents([], folders).filter((i) => !chosen.some((c) => c.id === i.id)).length
-    if (folders.length || gone.length) {
+    if (folders.length || fixed.length) {
       const message = [
         keep.length ? `파일 ${keep.length}개는 휴지통으로 옮깁니다.` : '',
-        gone.length ? `스티커·원형 영상 ${gone.length}개는 휴지통에 넣을 수 없어 영구 삭제합니다.` : '',
+        fixed.length ? `스티커·원형 영상 ${fixed.length}개는 휴지통에 넣을 수 없어 영구 삭제합니다.` : '',
         folders.length
           ? `폴더 ${folders.length}개를 없앱니다.${inside ? ` 안에 있는 파일 ${inside}개는 지우지 않고 지금 폴더로 옮깁니다.` : ''}`
           : '',
@@ -1097,10 +1113,10 @@ export function showDrive(
     if (folders.length && !(await relocate(folders.map((f): [string, string] => [f, here]), [], '', chosen))) return
     if (!chosen.length) return toast(`폴더 ${folders.length}개를 삭제했습니다.`)
     if (keep.length && !(await apply(keep, () => ({ trashed: true }), keep.length > 1 ? '휴지통으로 이동' : undefined))) return
-    if (gone.length && !(await destroy(gone))) return
+    if (fixed.length && !(await destroy(fixed))) return
     clearSelection()
     render()
-    toast(`${keep.length ? `${keep.length}개를 휴지통으로 옮겼습니다.` : `${gone.length}개를 삭제했습니다.`}`)
+    toast(`${keep.length ? `${keep.length - gone}개를 휴지통으로 옮겼습니다.${goneNote()}` : `${fixed.length}개를 삭제했습니다.`}`)
   }
 
   /** 텔레그램에서 완전히 지웁니다. */
