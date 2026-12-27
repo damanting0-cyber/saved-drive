@@ -22,6 +22,12 @@ function deadline(e: unknown): number | null {
   return (error.until ??= Date.now() + Number(error.seconds) * 1000)
 }
 
+/** 자동으로 다시 시도하기까지 기다릴 시간(ms). 요청 제한이면 그 시간이 지난 뒤입니다. */
+export function retryDelay(e: unknown): number {
+  const until = deadline(e)
+  return Math.max(60_000, until ? until - Date.now() + 1000 : 0)
+}
+
 export function explain(e: unknown): string {
   const code = (e as { text?: unknown })?.text
   if (typeof code === 'string' && code.startsWith('FLOOD_WAIT')) {

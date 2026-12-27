@@ -1,4 +1,4 @@
-import { explain } from '../src/errors.ts'
+import { explain, retryDelay } from '../src/errors.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { childFolders, cleanFolder, formatCaption, inFolder, keepExtension, kindFromMime, mimeOf, previewType, decodeText, normalizePhone, parseCaption } from '../src/drive.ts'
@@ -65,6 +65,11 @@ test('미리보기 방식을 형식과 확장자로 고른다', () => {
 test('UTF-8과 EUC-KR 글자 파일을 읽는다', () => {
   assert.equal(decodeText(new TextEncoder().encode('한글')), '한글')
   assert.equal(decodeText(new Uint8Array([0xc7, 0xd1, 0xb1, 0xdb])), '한글')
+})
+
+test('자동 재시도는 요청 제한 시간이 지난 뒤', () => {
+  assert.equal(retryDelay(new Error('끊김')), 60_000)
+  assert.ok(retryDelay({ text: 'FLOOD_WAIT_%d', seconds: 300 }) >= 300_000)
 })
 
 test('요청 제한 문구는 남은 시간을 보여준다', () => {

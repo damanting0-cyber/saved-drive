@@ -14,7 +14,7 @@ import {
 import { videoFrame } from './frame.ts'
 import { pickFolder, progressDialog } from './picker.ts'
 import { watchBack } from './back.ts'
-import { explain, showError } from './errors.ts'
+import { explain, retryDelay, showError } from './errors.ts'
 import {
   clearOfflineData,
   loadPhoto,
@@ -117,6 +117,10 @@ export function showDrive(
   const offlineSince = (drive as { offlineSince?: number }).offlineSince
   const offline = offlineSince !== undefined
   let loaded = false
+  // 목록을 끝까지 못 받았으면 잠시 뒤 알아서 다시 받습니다.
+  let loadFailed = false
+  let retryAt = 0
+  let retryTimer = 0
   let saveTimer = 0
   let syncedAt = 0
   let fullSyncedAt = 0
@@ -693,7 +697,7 @@ export function showDrive(
       ;[...list.children].slice(0, 16).forEach((li, i) => (li as HTMLElement).style.setProperty('--i', String(i)))
       entering = false
     }
-    if (!busy) {
+    if (!busy && !loadFailed) {
       status.textContent =
         folders.length || shown.length ? ''
         : query || kind ? '조건에 맞는 파일이 없습니다.'
@@ -705,6 +709,7 @@ export function showDrive(
   // ── 동작 ──
   /** 다른 기기에서 새로 저장한 것만 가볍게 받아 옵니다. */
   async function syncNew() {
+    if (loadFailed) return retry()
     if (isDemo || offline || busy || !loaded || document.visibilityState !== 'visible') return
     if (!navigator.onLine || Date.now() - syncedAt < 20_000) return
     syncedAt = Date.now()
@@ -722,6 +727,7 @@ export function showDrive(
 
   /** 다른 기기에서 옮기거나 지운 것까지 조용히 맞춥니다. */
   async function syncAll() {
+    if (loadFailed) return retry()
     if (isDemo || offline || busy || !loaded || document.visibilityState !== 'visible') return
     // 전체 목록을 자주 받으면 텔레그램이 요청을 제한하므로, 평소에는 새 파일만 확인합니다.
     if (!navigator.onLine || Date.now() - fullSyncedAt < FULL_SYNC_EVERY) return syncNew()
@@ -750,8 +756,15 @@ export function showDrive(
     if (changed) render()
   }
 
+  /** 앱을 보고 있고 다시 해도 될 때만 다시 받습니다. 아니면 다음 확인 때 합니다. */
+  function retry() {
+    if (loadFailed && !busy && navigator.onLine && document.visibilityState === 'visible' && Date.now() >= retryAt) refresh()
+  }
+
   async function refresh() {
     if (changing) return
+    clearTimeout(retryTimer)
+    loadFailed = false
     loading.abort()
     const current = (loading = new AbortController())
     const seen = new Set<number>()
@@ -780,9 +793,12 @@ export function showDrive(
     } catch (e) {
       if (current.signal.aborted) return
       busy = false
+      loadFailed = true
       render()
-      // 요청 제한이면 남은 시간을 보여주다가, 다 되면 알아서 다시 불러옵니다.
-      showError(status, e, (t) => `불러오지 못했습니다. ${t}`, () => void refresh())
+      // 요청 제한이면 남은 시간이 줄어듭니다. 시간이 되면 알아서 다시 불러옵니다.
+      showError(status, e, (t) => `불러오지 못했습니다. ${t}`)
+      retryAt = Date.now() + retryDelay(e)
+      retryTimer = window.setTimeout(retry, retryAt - Date.now())
     }
   }
 
