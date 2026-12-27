@@ -1,3 +1,4 @@
+import { canStream, serveStreams, streamUrl } from './stream.ts'
 import { drag, type DragStart } from './drag.ts'
 import { ask, h, toast } from './dom.ts'
 import {
@@ -8,6 +9,7 @@ import {
   decodeText,
   keepExtension,
   previewType,
+  mimeOf,
   type Drive,
   type DriveItem,
   type Kind, GoneError, RejectedError } from './drive.ts'
@@ -43,6 +45,7 @@ const FULL_SYNC_EVERY = 30 * 60_000
 const FULL_SYNCED = 'saved-drive-full-sync' // 마지막으로 전체 목록을 받은 시각
 // 미리보기는 파일 전체를 메모리에 올리므로 크기를 제한합니다.
 const PREVIEW_LIMITS = { image: 200, video: 300, audio: 200, pdf: 100, text: 5 }
+const STREAM_OVER = 20 * 1024 * 1024 // 이보다 큰 영상은 다 받지 않고 재생하면서 받습니다.
 const HEAD_BYTES = 3 * 1024 * 1024 // 썸네일 없는 영상에서 장면을 뽑으려고 받는 앞부분
 const QUICK_SKIP = 500 * 1024 // 이보다 작은 사진은 바로 원본을 엽니다.
 const TEXT_SHOWN = 300_000 // 글자 파일에서 보여줄 바이트
@@ -210,6 +213,11 @@ export function showDrive(
   scrollFade(crumbs)
   const list = h('ul', { className: 'files' })
   longPressSelect(list, grab)
+  serveStreams(async (id, start) => {
+    const item = items.get(id)
+    if (!item || !drive.range) return null
+    return { data: await drive.range(item, start), size: item.size, mime: mimeOf(item.mime, item.name) }
+  })
   const more = h('button', { className: 'more', hidden: true, onclick: () => ((limit += PAGE), render()) }, '더 보기')
   const status = h('p', { className: 'status', role: 'status' })
   const drop = h('div', { className: 'drop', hidden: true })
@@ -1253,6 +1261,8 @@ export function showDrive(
     )
     dialog.onclose = () => {
       abort.abort()
+      const playing = body.querySelector('video')
+      if (playing) (playing.removeAttribute('src'), playing.load()) // 닫은 뒤에는 더 받지 않습니다.
       if (url) URL.revokeObjectURL(url)
     }
     const close = openDialog(dialog)
@@ -1320,6 +1330,17 @@ export function showDrive(
       show(retried).catch((e) => {
         if (!abort.signal.aborted) body.textContent = explain(e)
       })
+    const streaming = type === 'video' && !offline && !!drive.range && canStream() && item.size > STREAM_OVER
+    function play(poster: string) {
+      const video = h('video', { src: streamUrl(item.id), controls: true, autoplay: true, playsInline: true, poster })
+      video.onerror = () => {
+        if (abort.signal.aborted) return
+        if (tooBig) say('바로 재생하지 못했습니다. 다운로드해서 열어 주세요.')
+        else run() // 다 받아서 다시 시도합니다.
+      }
+      body.replaceChildren(video)
+      video.play().catch(() => {}) // 자동 재생이 막히면 재생 버튼을 누르면 됩니다.
+    }
     /** 사진·영상은 작은 화질을 먼저 보여 주고, 원본은 원할 때 받습니다. */
     async function quick() {
       if (type === 'image') {
@@ -1331,21 +1352,22 @@ export function showDrive(
         (offline ? null : await drive.thumbnail(item, true).catch(() => null)) ??
         (isDemo ? undefined : await loadThumb(item.id).then((b) => (b?.size ? b : undefined)))
       if (abort.signal.aborted) return
-      if (!small) return offline ? needsNetwork() : tooBig ? sayTooBig() : run()
+      if (!small) return offline ? needsNetwork() : streaming ? play('') : tooBig ? sayTooBig() : run()
       url = URL.createObjectURL(small)
       const size = formatSize(item.size)
       const full = h(
         'button',
         {
           className: 'full',
-          disabled: offline || tooBig,
+          disabled: offline || (tooBig && !streaming),
           onclick: () => {
+            if (streaming) return play(url)
             full.disabled = true
             report = (text) => void (full.textContent = text)
             run()
           },
         },
-        tooBig ? `원본(${size})은 다운로드해서 열어 주세요`
+        tooBig && !streaming ? `원본(${size})은 다운로드해서 열어 주세요`
         : type === 'video' ? `▶ 영상 재생 (${size})`
         : `원본 보기 (${size})`,
       )

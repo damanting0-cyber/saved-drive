@@ -23,9 +23,38 @@ self.addEventListener('activate', (e) => {
   )
 })
 
+// 영상의 한 부분을 열어 둔 화면에서 받아 옵니다. 화면만 텔레그램에 연결돼 있습니다.
+async function stream(e, id) {
+  const range = /bytes=(\d*)-(\d*)/.exec(e.request.headers.get('range') || '')
+  const start = Number(range?.[1] || 0)
+  const client = (await self.clients.get(e.clientId)) || (await self.clients.matchAll({ type: 'window' }))[0]
+  if (!client) return new Response(null, { status: 503 })
+  const piece = await new Promise((resolve) => {
+    const channel = new MessageChannel()
+    const timer = setTimeout(() => resolve(null), 60000)
+    channel.port1.onmessage = (m) => (clearTimeout(timer), resolve(m.data))
+    client.postMessage({ type: 'stream', id, start }, [channel.port2])
+  })
+  if (!piece || !piece.data.length) return new Response(null, { status: 503 })
+  // 요청한 끝보다 더 보내지 않습니다. 덜 보내는 것은 괜찮고, 브라우저가 이어서 다시 묻습니다.
+  const length = range?.[2] ? Math.min(piece.data.length, Number(range[2]) - start + 1) : piece.data.length
+  return new Response(piece.data.subarray(0, length), {
+    status: 206,
+    headers: {
+      'Content-Type': piece.mime,
+      'Content-Length': String(length),
+      'Content-Range': `bytes ${start}-${start + length - 1}/${piece.size}`,
+      'Accept-Ranges': 'bytes',
+      'Cache-Control': 'no-store',
+    },
+  })
+}
+
 self.addEventListener('fetch', (e) => {
   const { request } = e
   if (request.method !== 'GET' || new URL(request.url).origin !== location.origin) return
+  const video = /\/stream\/(\d+)$/.exec(new URL(request.url).pathname)
+  if (video) return e.respondWith(stream(e, Number(video[1])))
   e.respondWith(
     (async () => {
       const cache = await caches.open(CACHE)

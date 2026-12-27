@@ -47,7 +47,7 @@ const csp = [
   "script-src 'self' 'wasm-unsafe-eval'",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' blob: data:",
-  "media-src blob:",
+  "media-src 'self' blob:",
   "connect-src 'self' wss://*.web.telegram.org",
   "object-src 'none'",
   "base-uri 'none'",

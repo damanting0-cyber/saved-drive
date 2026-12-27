@@ -15,6 +15,7 @@ export function warmDrive(account: Account, connect: () => Promise<Drive>): Driv
     list: async (...args) => (await real()).list(...args),
     thumbnail: async (...args) => (await real()).thumbnail(...args),
     head: async (...args) => (await real()).head(...args),
+    range: async (...args) => (await real()).range!(...args),
     createFolder: async (...args) => (await real()).createFolder(...args),
     upload: async (...args) => (await real()).upload(...args),
     download: async (...args) => (await real()).download(...args),

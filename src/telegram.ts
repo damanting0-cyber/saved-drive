@@ -38,6 +38,8 @@ export async function resume(client: TelegramClient): Promise<Drive | null> {
   }
 }
 
+const MB = 1024 * 1024
+
 export async function openDrive(client: TelegramClient): Promise<Drive> {
   const me = await client.getMe()
   return new TelegramDrive(client, { name: me.displayName, premium: me.isPremium })
@@ -198,7 +200,9 @@ class TelegramDrive implements Drive {
       const file = this.fileOf(msg)
       if (!file) return null
       const chunks: BlobPart[] = []
-      for await (const chunk of this.client.downloadAsIterable(file, { limit: bytes })) chunks.push(chunk as BlobPart)
+      // limit 은 1MB의 약수만 받아 주므로, 파일 크기를 여기까지라고 알려 앞부분만 받습니다.
+      const fileSize = Math.min(bytes, item.size)
+      for await (const chunk of this.client.downloadAsIterable(file, { fileSize })) chunks.push(chunk as BlobPart)
       return new Blob(chunks, { type: mimeOf(item.mime, item.name) })
     })
   }
@@ -222,6 +226,23 @@ class TelegramDrive implements Drive {
     const item = this.toItem(msg)
     if (!item) throw new Error('업로드한 파일을 읽지 못했습니다.')
     return item
+  }
+
+  /** start 부터 그 1MB 구간 끝까지. 영상을 필요한 부분만 받아 재생할 때 씁니다. */
+  async range(item: DriveItem, start: number): Promise<Uint8Array> {
+    const block = start - (start % MB)
+    const end = Math.min(block + MB, item.size)
+    return this.withFreshFile(item, async (msg) => {
+      const file = this.fileOf(msg)
+      if (!file) throw new Error('파일이 없는 메시지입니다.')
+      const out = new Uint8Array(end - block)
+      let done = 0
+      for await (const chunk of this.client.downloadAsIterable(file, { offset: block, fileSize: end, partSize: 512 })) {
+        out.set(chunk.subarray(0, out.length - done), done)
+        done += Math.min(chunk.length, out.length - done)
+      }
+      return out.subarray(start - block, done)
+    })
   }
 
   async download(item: DriveItem, sink: (chunk: Uint8Array) => Promise<void>, { onProgress, signal }: TransferOptions) {

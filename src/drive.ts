@@ -45,6 +45,8 @@ export interface TransferOptions {
 export interface Drive {
   account: Account
   /** newerThan을 주면 그 메시지보다 새로운 것만 불러옵니다. */
+  /** 영상을 조금씩 받아 재생할 때. 없으면 다 받아서 재생합니다. */
+  range?(item: DriveItem, start: number): Promise<Uint8Array>
   list(
     onBatch: (items: DriveItem[]) => void,
     signal: AbortSignal,

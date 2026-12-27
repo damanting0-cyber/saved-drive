@@ -158,3 +158,29 @@ test('잠깐 거절당하면 쉬었다가 다시 고친다', async () => {
   assert.equal((await drive.update(item, { folder: '업무' })).folder, '업무')
   assert.equal(tries, 2)
 })
+
+test('영상 조각은 1MB 구간 안에서 요청한 곳부터 돌려준다', async () => {
+  const MB = 1024 * 1024
+  const asked: unknown[] = []
+  const media = { type: 'video', fileName: 'a.mp4', fileSize: 2 * MB + 10, mimeType: 'video/mp4', isRound: false }
+  const msg = { id: 7, text: '', entities: [], media, forward: null, date: new Date(0) }
+  const client = {
+    getMe: async () => ({ displayName: 'x', isPremium: false }),
+    async *iterHistory() {
+      yield msg
+    },
+    async *downloadAsIterable(_: unknown, p: { offset: number; fileSize: number }) {
+      asked.push([p.offset, p.fileSize])
+      for (let at = p.offset; at < p.fileSize; at += 512 * 1024)
+        yield new Uint8Array(Math.min(512 * 1024, p.fileSize - at)).fill(at / (512 * 1024))
+    },
+  }
+  const drive = await openDrive(client as never)
+  let item!: DriveItem
+  await drive.list((b) => (item = b[0]), new AbortController().signal)
+  const piece = await drive.range!(item, MB + 600 * 1024)
+  assert.equal(piece.length, 2 * MB - (MB + 600 * 1024))
+  assert.equal(piece[0], 3)
+  assert.equal((await drive.range!(item, 2 * MB)).length, 10)
+  assert.deepEqual(asked, [[MB, 2 * MB], [2 * MB, 2 * MB + 10]])
+})
