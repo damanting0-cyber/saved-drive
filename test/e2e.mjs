@@ -170,8 +170,8 @@ try {
   await page.locator('.folder .name', { hasText: '회사' }).waitFor()
 
   // 설정: 바둑판, 어두운 테마, 새로고침해도 유지
-  await page.getByRole('button', { name: '보기 방식' }).click()
-  await page.getByRole('menuitemradio', { name: '바둑판' }).click()
+  await page.getByRole('button', { name: '바둑판으로 보기' }).click()
+  assert.equal(await page.locator('.menu').count(), 0) // 고르는 창 없이 바로 바뀜
   await page.getByRole('button', { name: '설정' }).click()
   await page.getByRole('radio', { name: '어둡게' }).click()
   await page.waitForTimeout(600)

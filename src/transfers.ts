@@ -1,5 +1,6 @@
 import { h } from './dom.ts'
 import { showError } from './errors.ts'
+import { createMeter } from './speed.ts'
 import { leave, openDialog } from './ui.ts'
 import { formatSize, type TransferOptions } from './drive.ts'
 
@@ -76,11 +77,14 @@ export function createTransfers() {
       try {
         abort.signal.throwIfAborted()
         status.textContent = '전송 중'
+        const meter = createMeter()
         const finish = await run({
           signal: abort.signal,
           onProgress: (done, total) => {
             bar.value = total ? done / total : 0
+            const speed = meter(done, total)
             status.textContent = `${formatSize(done)} / ${formatSize(total)}`
+              + (speed && done < total ? ` · ${formatSize(speed.rate)}/s · ${speed.remaining} 남음` : '')
           },
         })
         bar.value = 1
@@ -113,9 +117,12 @@ export function createTransfers() {
       abort.abort()
       button.disabled = true
     })
+    const meter = createMeter()
     const step = (done: number) => {
       bar.value = total ? done / total : 0
+      const speed = meter(done, total)
       status.textContent = `${done} / ${total}`
+        + (speed && done < total ? ` · 초당 ${speed.rate.toFixed(1)}개 · ${speed.remaining} 남음` : '')
       settle(total - done)
     }
     step(0)

@@ -1,3 +1,4 @@
+import { createMeter } from '../src/speed.ts'
 import { explain, retryDelay } from '../src/errors.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
@@ -82,4 +83,16 @@ test('휴지통 표시는 캡션에 남고 되돌리면 사라진다', () => {
   const text = formatCaption('설명', '업무', 'a.pdf', true)
   assert.deepEqual(parseCaption(text), { note: '설명', folder: '업무', name: 'a.pdf', trashed: true })
   assert.equal(formatCaption('설명', '업무', 'a.pdf', false), '설명\n📄 a.pdf\n📁 업무')
+})
+
+test('속도와 남은 시간은 최근 흐름으로 계산한다', () => {
+  let time = 0
+  const meter = createMeter(() => time)
+  assert.equal(meter(0, 100), null)
+  time = 2000
+  assert.deepEqual(meter(20, 100), { rate: 10, remaining: '8초' })
+  time = 12000
+  meter(30, 100)
+  time = 14000
+  assert.equal(meter(50, 100)!.rate > 2, true)
 })

@@ -12,7 +12,8 @@ const MESSAGES: [RegExp, string][] = [
   [/^MESSAGE_ID_INVALID/, '텔레그램에서 이미 지워진 메시지입니다.'],
 ]
 
-const left = (s: number) =>
+/** 초를 ‘1분 20초’처럼 */
+export const left = (s: number) =>
   s < 60 ? `${s}초` : s < 3600 ? `${Math.floor(s / 60)}분 ${s % 60}초` : `${Math.floor(s / 3600)}시간 ${Math.ceil((s % 3600) / 60)}분`
 
 /** 요청 제한이면 다시 할 수 있는 시각. 같은 오류는 늘 같은 시각입니다. */

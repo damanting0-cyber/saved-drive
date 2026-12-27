@@ -327,14 +327,10 @@ export function showDrive(
         ),
       ),
   }, icon(SORT))
+  // 누를 때마다 목록과 바둑판이 바로 바뀝니다.
   const viewButton: HTMLButtonElement = h('button', {
     className: 'gear tool',
-    'aria-label': '보기 방식',
-    title: '보기 방식',
-    'aria-haspopup': 'menu',
-    'aria-expanded': 'false',
-    onclick: () =>
-      popupMenu(viewButton, '보기 방식', [['list', '목록'], ['grid', '바둑판']], settings.view, (view) => change({ view })),
+    onclick: () => change({ view: settings.view === 'grid' ? 'list' : 'grid' }),
   })
   const toolbar = h(
     'div',
@@ -622,6 +618,8 @@ export function showDrive(
     folderMenu.hidden = !folder || offline
     folderMenu.disabled = locked()
     viewButton.replaceChildren(icon(settings.view === 'grid' ? GRID : LIST))
+    viewButton.title = settings.view === 'grid' ? '목록으로 보기' : '바둑판으로 보기'
+    viewButton.setAttribute('aria-label', viewButton.title)
   }
 
   function row(item: DriveItem): HTMLElement {
