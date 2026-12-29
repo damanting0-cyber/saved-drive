@@ -228,29 +228,22 @@ class TelegramDrive implements Drive {
     return item
   }
 
-  async upload(file: File, folder: string, { onProgress, onPreview, signal }: TransferOptions): Promise<DriveItem> {
+  async upload(file: File, folder: string, { onProgress, signal }: TransferOptions): Promise<DriveItem> {
+    const caption = formatCaption('', folder, '')
     // 원본 그대로 보관하려고 사진·영상도 모두 '파일'로 올립니다.
     // 형식을 모르는 파일은 라이브러리가 빈 형식으로 보내므로 미리 채웁니다.
     const source = file.type ? file : new File([file], file.name, { type: mimeOf('', file.name) })
-    const preview = await this.uploadPreview(source, signal, onPreview)
-    try {
-      const caption = formatCaption('', folder, '', false, preview)
-      const frame = source.type.startsWith('video/') ? await videoFrame(source) : null
-      const thumb = frame ? new Uint8Array(await frame.arrayBuffer()) : undefined
-      signal.throwIfAborted()
-      const media = InputMedia.document(source, { fileName: file.name, caption, thumb })
-      const msg = await this.client.sendMedia('me', media, { progressCallback: onProgress, abortSignal: signal })
-      const item = this.toItem(msg)
-      if (!item) throw new Error('업로드한 파일을 읽지 못했습니다.')
-      return item
-    } catch (e) {
-      // 원본을 못 올렸으면 미리보기만 남지 않게 지웁니다.
-      if (preview) await this.client.deleteMessagesById('me', [preview]).catch(() => {})
-      throw e
-    }
+    const frame = source.type.startsWith('video/') ? await videoFrame(source) : null
+    const thumb = frame ? new Uint8Array(await frame.arrayBuffer()) : undefined
+    signal.throwIfAborted()
+    const media = InputMedia.document(source, { fileName: file.name, caption, thumb })
+    const msg = await this.client.sendMedia('me', media, { progressCallback: onProgress, abortSignal: signal })
+    const item = this.toItem(msg)
+    if (!item) throw new Error('업로드한 파일을 읽지 못했습니다.')
+    return item
   }
 
-  /** 미리보기를 먼저 올리고 그 메시지 번호를 돌려줍니다. 실패해도 원본은 올립니다. */
+  /** 미리보기를 올리고 그 메시지 번호를 돌려줍니다. 만들거나 올리지 못하면 undefined */
   private async uploadPreview(source: File, signal: AbortSignal, report?: (done: number, total: number) => void) {
     // 만드는 것이 앞 절반, 올리는 것이 뒤 절반
     const small = await makePreview(source, signal, (d, t) => report?.(d / 2, t))
@@ -270,11 +263,12 @@ class TelegramDrive implements Drive {
     }
   }
 
-  async attachPreview(item: DriveItem, original: File): Promise<DriveItem | null> {
+  async attachPreview(item: DriveItem, original: File, opts: Partial<TransferOptions> = {}): Promise<DriveItem | null> {
+    const signal = opts.signal ?? new AbortController().signal
     const msg = await this.message(item)
     // 전달받은 것은 설명을 고치면 복사본이 생기므로 그대로 둡니다.
     if (msg.forward || parseCaption(msg.text).preview) return null
-    const preview = await this.uploadPreview(original, new AbortController().signal)
+    const preview = await this.uploadPreview(original, signal, opts.onPreview)
     if (!preview) return null
     try {
       // 만드는 사이 옮겼을 수 있어 지금 설명을 다시 읽습니다.

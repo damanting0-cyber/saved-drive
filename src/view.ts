@@ -969,6 +969,7 @@ export function showDrive(
           const item = await drive.upload(file, target, opts)
           items.set(item.id, item)
           render()
+          queuePreview(item, file)
         })
     }
   }
@@ -1356,6 +1357,21 @@ export function showDrive(
     if (keep) await savePhoto(item.id, blob)
     lighten(item, blob)
     return blob
+  }
+
+  // 올린 것의 미리보기는 원본들이 다 올라간 뒤에 (작업 목록 맨 뒤에 섭니다).
+  function queuePreview(item: DriveItem, file: File) {
+    const over = item.kind === 'image' ? PREVIEW_PHOTO_OVER : item.kind === 'video' ? PREVIEW_VIDEO_OVER : Infinity
+    if (!drive.attachPreview || item.size <= over) return
+    lightened.add(item.id)
+    transfers.add(`미리보기 ${file.name}`, async (opts) => {
+      const current = items.get(item.id)
+      if (!current || current.preview) return
+      const next = await drive.attachPreview!(current, file, opts)
+      if (!next || !items.has(next.id)) return
+      items.set(next.id, next)
+      persist()
+    })
   }
 
   // 예전에 올린 파일은 원본을 받은 김에 가벼운 미리보기를 만들어 붙입니다. 하나씩, 뒤에서.

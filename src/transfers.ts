@@ -78,26 +78,30 @@ export function createTransfers() {
         abort.signal.throwIfAborted()
         status.textContent = '전송 중'
         const meter = createMeter()
-        let preview: HTMLProgressElement | null = null
-        const label = h('small', {}, '미리보기 만드는 중')
+        // 텔레그램이 말없이 기다리게 할 때가 있어, 진행이 멈추면 알려 줍니다.
+        let moved = Date.now()
+        let text = status.textContent ?? ''
+        const show = (next: string) => {
+          moved = Date.now()
+          status.textContent = text = next
+        }
+        const watch = setInterval(() => {
+          if (Date.now() - moved > 5000) status.textContent = `${text} · 텔레그램 응답 기다리는 중`
+        }, 1000)
         const finish = await run({
           signal: abort.signal,
           onPreview: (done, total) => {
-            if (!preview) {
-              preview = h('progress', { max: 1, value: 0, className: 'pre', 'aria-label': '미리보기 올리기' })
-              bar.before(label, preview)
-              status.textContent = '원본 대기 중'
-            }
-            preview.value = total ? done / total : 0
-            label.textContent = preview.value >= 1 ? '미리보기 올림' : preview.value >= 0.5 ? '미리보기 올리는 중' : '미리보기 만드는 중'
+            bar.classList.add('pre') // 원본과 구별되게 가늘게
+            bar.value = total ? done / total : 0
+            show(bar.value >= 0.5 ? '미리보기 올리는 중' : '미리보기 만드는 중')
           },
           onProgress: (done, total) => {
             bar.value = total ? done / total : 0
             const speed = meter(done, total)
-            status.textContent = `${formatSize(done)} / ${formatSize(total)}`
-              + (speed && done < total ? ` · ${formatSize(speed.rate)}/s · ${speed.remaining} 남음` : '')
+            show(`${formatSize(done)} / ${formatSize(total)}`
+              + (speed && done < total ? ` · ${formatSize(speed.rate)}/s · ${speed.remaining} 남음` : ''))
           },
-        })
+        }).finally(() => clearInterval(watch))
         bar.value = 1
         if (finish) {
           status.textContent = `다 받았습니다. ‘${finish.label}’을 눌러 주세요.`

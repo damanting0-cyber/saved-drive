@@ -440,8 +440,7 @@ html { touch-action: pan-x pan-y; }
 .jobs .sheet-head { background: transparent; }
 
 /* 미리보기 올리기는 원본과 따로, 가늘게 */
-.transfers progress.pre { height: 4px; margin-bottom: 8px; }
-.transfers progress.pre + progress { margin-top: 2px; }
+.transfers progress.pre { height: 4px; }
 
 /* 크게 보기와 옆으로 넘기기 */
 .tool.on { background: var(--accent-soft, rgb(80 120 255 / 0.18)); border-radius: 999px; }

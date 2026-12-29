@@ -41,7 +41,7 @@ export interface Account {
 export interface TransferOptions {
   onProgress: (done: number, total: number) => void
   signal: AbortSignal
-  /** 올리기 전에 만드는 미리보기의 진행. 원본과 따로 보여줍니다. */
+  /** 미리보기를 만들어 올리는 진행(원본과 따로) */
   onPreview?: (done: number, total: number) => void
 }
 
@@ -53,7 +53,7 @@ export interface Drive {
   /** 함께 올려 둔 가벼운 미리보기. 없으면 null */
   preview?(item: DriveItem): Promise<Blob | null>
   /** 미리보기가 없는 파일의 원본을 받았을 때 만들어 붙입니다. 붙이지 않았으면 null */
-  attachPreview?(item: DriveItem, original: File): Promise<DriveItem | null>
+  attachPreview?(item: DriveItem, original: File, opts?: Partial<TransferOptions>): Promise<DriveItem | null>
   list(
     onBatch: (items: DriveItem[]) => void,
     signal: AbortSignal,
